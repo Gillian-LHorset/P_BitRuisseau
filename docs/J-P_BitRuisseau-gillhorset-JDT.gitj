@@ -66,6 +66,26 @@
       "description": "Démarrage de l'app",
       "duration": 10,
       "status": "WIP"
+    },
+    {
+      "id": "131154b0-52aa-4376-b332-fae1e09cd718",
+      "type": "commitless",
+      "author": "Gillian-LHorset",
+      "date": "2026-11-25T15:34:00.000Z",
+      "name": "Rédaction US",
+      "description": "",
+      "duration": 20,
+      "status": "WIP"
+    },
+    {
+      "id": "57054011-5cca-440a-8b34-29c85164147c",
+      "type": "commitless",
+      "author": "Gillian-LHorset",
+      "date": "2026-12-02T11:25:00.000Z",
+      "name": "Rédaction US",
+      "description": "",
+      "duration": 30,
+      "status": "DONE"
     }
   ]
 }
