@@ -16,6 +16,14 @@
             <Setter Property="FontSize" Value="16"/>
         </Style>
 
+        <!-- Bouton « Fichier » du menu (maquette menu-open.png : rectangle gris en haut à gauche) -->
+        <Style x:Key="FileMenuButton" TargetType="MenuItem">
+            <Setter Property="Background" Value="#FFD9D9D9"/>
+            <Setter Property="Foreground" Value="Black"/>
+            <Setter Property="FontSize" Value="14"/>
+            <Setter Property="Padding" Value="14,8"/>
+        </Style>
+
         <!-- Largeurs de colonnes, partagées par l'en-tête et les musiques -->
         <Style x:Key="ColTitre"   TargetType="TextBlock">
             <Setter Property="Width" Value="320"/>
@@ -45,11 +53,10 @@
         </Grid.RowDefinitions>
 
         <!-- ============ Menu (haut) ============ -->
-        <Menu Grid.Row="0">
-            <MenuItem Header="_Fichier">
-                <MenuItem Header="Ajouter des musiques..." x:Name="MenuItemAjouter"/>
-                <Separator/>
-                <MenuItem Header="Quitter" x:Name="MenuItemQuitter"/>
+        <Menu Grid.Row="0" Background="Transparent">
+            <MenuItem Header="_Fichier" Style="{StaticResource FileMenuButton}">
+                <!-- Option d'ajout de dossier : ouvre le pop-up listant les dossiers de musique -->
+                <MenuItem Header="Dossiers de musique" Command="{Binding OpenFoldersDialogCommand}"/>
             </MenuItem>
         </Menu>
 
