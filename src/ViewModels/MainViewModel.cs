@@ -1,6 +1,6 @@
 using System.Windows.Input;
 using BitRuisseau.Commands;
-using BitRuisseau.Services;
+using BitRuisseau.Core;
 
 namespace BitRuisseau.ViewModels;
 
@@ -10,11 +10,11 @@ namespace BitRuisseau.ViewModels;
 /// </summary>
 public class MainViewModel : ViewModelBase
 {
-    private readonly IMusicLibraryService _library;
+    private readonly FolderRepository _folderRepository;
 
-    public MainViewModel(IMusicLibraryService library)
+    public MainViewModel(FolderRepository folderRepository)
     {
-        _library = library;
+        _folderRepository = folderRepository;
         OpenFoldersDialogCommand = new RelayCommand(_ => OpenFoldersDialog());
     }
 
@@ -30,6 +30,6 @@ public class MainViewModel : ViewModelBase
 
     private void OpenFoldersDialog()
     {
-        FoldersDialogRequested?.Invoke(this, new MusicFoldersViewModel(_library));
+        FoldersDialogRequested?.Invoke(this, new MusicFoldersViewModel(_folderRepository));
     }
 }

@@ -6,6 +6,12 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <UseWPF>true</UseWPF>
+    <!-- Le projet est posé directement dans src/ : exclure les projets voisins du globbing par défaut. -->
+    <DefaultItemExcludes>$(DefaultItemExcludes);BitRuisseau.Core/**;BitRuisseau.Tests/**</DefaultItemExcludes>
   </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="BitRuisseau.Core\BitRuisseau.Core.csproj" />
+  </ItemGroup>
 
 </Project>

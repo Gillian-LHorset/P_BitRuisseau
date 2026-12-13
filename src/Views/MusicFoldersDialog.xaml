@@ -2,7 +2,7 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Dossiers de musique"
-        Width="520" Height="430"
+        Width="520" Height="560"
         WindowStartupLocation="CenterOwner"
         ResizeMode="NoResize"
         Background="#FFE9E9E9">
@@ -30,7 +30,8 @@
                     Background="White"
                     BorderBrush="Black"
                     BorderThickness="1">
-                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                <!-- Viewport d'environ 10 lignes (~40 px chacune) : au-delà, on scrolle. -->
+                <ScrollViewer VerticalScrollBarVisibility="Auto" MaxHeight="400">
                     <ItemsControl ItemsSource="{Binding Folders}">
                         <ItemsControl.ItemTemplate>
                             <DataTemplate>

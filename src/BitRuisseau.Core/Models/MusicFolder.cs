@@ -1,6 +1,6 @@
 using System.IO;
 
-namespace BitRuisseau.Models;
+namespace BitRuisseau.Core.Models;
 
 /// <summary>
 /// Dossier de musique répertorié dans la bibliothèque.

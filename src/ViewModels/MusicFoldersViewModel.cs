@@ -1,22 +1,27 @@
 using System.Collections.ObjectModel;
 using System.Windows.Input;
 using BitRuisseau.Commands;
-using BitRuisseau.Models;
-using BitRuisseau.Services;
+using BitRuisseau.Core;
+using BitRuisseau.Core.Models;
 
 namespace BitRuisseau.ViewModels;
 
 /// <summary>
 /// ViewModel du pop-up listant les dossiers de musique répertoriés.
+/// La liste vient exclusivement du FolderRepository : chargement, ajout,
+/// suppression et persistance.
 /// </summary>
 public class MusicFoldersViewModel : ViewModelBase
 {
-    private readonly IMusicLibraryService _library;
+    private readonly FolderRepository _repository;
 
-    public MusicFoldersViewModel(IMusicLibraryService library)
+    public MusicFoldersViewModel(FolderRepository repository)
     {
-        _library = library;
-        Folders = new ObservableCollection<MusicFolder>(library.Folders);
+        _repository = repository;
+
+        // Chargement de la liste : purge au passage les dossiers disparus du disque.
+        _repository.Load();
+        Folders = new ObservableCollection<MusicFolder>(_repository.Folders);
         Folders.CollectionChanged += (_, _) =>
         {
             OnPropertyChanged(nameof(HasFolders));
@@ -42,12 +47,26 @@ public class MusicFoldersViewModel : ViewModelBase
     public ICommand RemoveFolderCommand { get; }
 
     /// <summary>
-    /// Hors périmètre de l'US « Accès à l'ajout de musiques » : la sélection du
-    /// dossier et son ajout effectif sont implémentés dans l'US « Ajout de musique ».
-    /// La commande et le bouton existent dès maintenant pour la structure du pop-up.
+    /// Levé quand l'utilisateur demande l'ajout d'un dossier. La vue seule
+    /// connaît WPF : elle ouvre le gestionnaire de dossiers natif puis
+    /// transmet le dossier choisi à AddFolderAt.
     /// </summary>
+    public event EventHandler? AddFolderRequested;
+
     private void AddFolder()
     {
+        AddFolderRequested?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>Répertorie le dossier choisi dans le gestionnaire de fichiers natif.</summary>
+    public void AddFolderAt(string fullPath)
+    {
+        if (!_repository.Add(fullPath))
+        {
+            return;
+        }
+
+        Folders.Add(new MusicFolder(fullPath));
     }
 
     private void RemoveFolder(MusicFolder? folder)
@@ -57,7 +76,9 @@ public class MusicFoldersViewModel : ViewModelBase
             return;
         }
 
-        _library.RemoveFolder(folder);
-        Folders.Remove(folder);
+        if (_repository.Remove(folder))
+        {
+            Folders.Remove(folder);
+        }
     }
 }

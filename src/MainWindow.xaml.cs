@@ -1,4 +1,4 @@
-using BitRuisseau.Services;
+using BitRuisseau.Core;
 using BitRuisseau.ViewModels;
 using BitRuisseau.Views;
 using System.Windows;
@@ -14,8 +14,8 @@ namespace BitRuisseau {
         public MainWindow() {
             InitializeComponent();
 
-            // Composition simple : un service partagé, injecté aux ViewModels.
-            _viewModel = new MainViewModel(new MusicLibraryService());
+            // Composition simple : un dépôt partagé, injecté aux ViewModels.
+            _viewModel = new MainViewModel(new FolderRepository());
             DataContext = _viewModel;
 
             // La VM demande l'ouverture du pop-up ; la vue seule sait l'afficher.
