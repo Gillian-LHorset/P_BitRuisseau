@@ -6,7 +6,86 @@
         xmlns:local="clr-namespace:BitRuisseau"
         mc:Ignorable="d"
         Title="MainWindow" Height="450" Width="800">
-    <Grid>
 
+    <Window.Resources>
+        <Style x:Key="PlayerButton" TargetType="Button">
+            <Setter Property="Width" Value="48"/>
+            <Setter Property="Height" Value="32"/>
+            <Setter Property="Margin" Value="8,0"/>
+            <Setter Property="FontFamily" Value="Segoe MDL2 Assets"/>
+            <Setter Property="FontSize" Value="16"/>
+        </Style>
+
+        <!-- Largeurs de colonnes, partagées par l'en-tête et les musiques -->
+        <Style x:Key="ColTitre"   TargetType="TextBlock">
+            <Setter Property="Width" Value="320"/>
+        </Style>
+        <Style x:Key="ColArtiste" TargetType="TextBlock">
+            <Setter Property="Width" Value="220"/>
+        </Style>
+        <Style x:Key="ColAnnee"   TargetType="TextBlock">
+            <Setter Property="Width" Value="90"/>
+        </Style>
+        <Style x:Key="ColDuree"   TargetType="TextBlock">
+            <Setter Property="Width" Value="90"/>
+        </Style>
+        <Style x:Key="ColTaille"  TargetType="TextBlock">
+            <Setter Property="Width" Value="110"/>
+        </Style>
+    </Window.Resources>
+
+    <Grid>
+        <Grid.RowDefinitions>
+            <!-- Barre de menu -->
+            <RowDefinition Height="Auto"/>
+            <!-- Zone principale : en-tête des colonnes + musiques -->
+            <RowDefinition Height="*"/>
+            <!-- Barre de lecture -->
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <!-- ============ Menu (haut) ============ -->
+        <Menu Grid.Row="0">
+            <MenuItem Header="_Fichier">
+                <MenuItem Header="Ajouter des musiques..." x:Name="MenuItemAjouter"/>
+                <Separator/>
+                <MenuItem Header="Quitter" x:Name="MenuItemQuitter"/>
+            </MenuItem>
+        </Menu>
+
+        <!-- ============ Grand StackPanel vertical (centre) ============ -->
+        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+            <StackPanel x:Name="MusiquesPanel" Orientation="Vertical">
+
+                <!-- En-tête des colonnes : StackPanel horizontal -->
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock Style="{StaticResource ColTitre}"   Text="Titre"/>
+                    <TextBlock Style="{StaticResource ColArtiste}" Text="Artiste"/>
+                    <TextBlock Style="{StaticResource ColAnnee}"   Text="Année"/>
+                    <TextBlock Style="{StaticResource ColDuree}"   Text="Durée"/>
+                    <TextBlock Style="{StaticResource ColTaille}"  Text="Taille"/>
+                </StackPanel>
+
+                <!-- Musiques : une ligne par musique, des TextBlock -->
+                <StackPanel x:Name="MusiquesList" Orientation="Vertical"/>
+
+                <!-- Message d'état vide, centré dans la zone -->
+                <TextBlock x:Name="EmptyState"
+                           Text="Aucune musique pour le moment, vous pouvez en ajouter via l'onglet Fichier."
+                           HorizontalAlignment="Center"
+                           Margin="0,40,0,0"
+                           IsHitTestVisible="False"/>
+
+            </StackPanel>
+        </ScrollViewer>
+
+        <!-- ============ Barre de lecture (bas) ============ -->
+        <Border Grid.Row="2" Padding="10,8" MinHeight="60">
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
+                <Button Style="{StaticResource PlayerButton}" Content="&#xE76B;" x:Name="BtnPrecedent" ToolTip="Précédent"/>
+                <Button Style="{StaticResource PlayerButton}" Content="&#xE768;" x:Name="BtnLecture"  ToolTip="Lecture / Pause"/>
+                <Button Style="{StaticResource PlayerButton}" Content="&#xE76C;" x:Name="BtnSuivant"  ToolTip="Suivant"/>
+            </StackPanel>
+        </Border>
     </Grid>
 </Window>
