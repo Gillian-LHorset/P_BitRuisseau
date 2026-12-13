@@ -1,32 +1,24 @@
-using System.Collections.ObjectModel;
+﻿using System.Text;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Data;
+using System.Windows.Documents;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Windows.Navigation;
+using System.Windows.Shapes;
 
-namespace BitRuisseau {
+namespace BitRuisseau
+{
     /// <summary>
     /// Interaction logic for MainWindow.xaml
     /// </summary>
-    public partial class MainWindow : Window {
-        public ObservableCollection<Music> Musics { get; } = new();
-
-        public MainWindow() {
+    public partial class MainWindow : Window
+    {
+        public MainWindow()
+        {
             InitializeComponent();
-
-            // Données factices pour le rendu (front uniquement, aucune logique métier)
-
-            if (Musics.Any()) {
-
-
-                MusicsGrid.Children.Add(new Label { Content = "Titre" });
-            }
-            //MusicsGrid.ItemsSource = Musics;
-        }
-
-        private void MenuDossiersMusique_Click(object sender, RoutedEventArgs e) {
-            DimOverlay.Visibility = Visibility.Visible;
-            var window = new MusicFoldersWindow { Owner = this };
-            window.ShowDialog();
-            DimOverlay.Visibility = Visibility.Collapsed;
         }
     }
 }
