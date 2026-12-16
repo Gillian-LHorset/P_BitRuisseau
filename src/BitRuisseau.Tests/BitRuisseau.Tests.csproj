@@ -1,7 +1,9 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <TargetFramework>net8.0</TargetFramework>
+    <!-- net8.0-windows pour référencer le projet WPF (ViewModels) depuis les tests. -->
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <IsPackable>false</IsPackable>
@@ -15,6 +17,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\BitRuisseau.Core\BitRuisseau.Core.csproj" />
+    <ProjectReference Include="..\BitRuisseau.csproj" />
   </ItemGroup>
 
 </Project>
