@@ -11,7 +11,8 @@ namespace BitRuisseau.ViewModels;
 /// <summary>
 /// ViewModel de la fenêtre principale : liste les musiques des dossiers
 /// configurés sur la page d'accueil, orchestre l'action du menu « Fichier »
-/// et les contrôles de lecture (précédent, lecture/pause, suivant).
+/// et les contrôles de lecture (précédent, lecture/pause, suivant) avec
+/// suivi de la piste en cours et de sa progression.
 /// </summary>
 public class MainViewModel : ViewModelBase
 {
@@ -28,13 +29,13 @@ public class MainViewModel : ViewModelBase
         _musicLibrary = musicLibrary ?? new MusicLibrary(new TagLibMetadataReader());
         _audioPlayer = audioPlayer ?? new WpfAudioPlayer();
 
-        Musics = new ObservableCollection<MusicItem>();
+        Musics = new ObservableCollection<MusicRowViewModel>();
         OpenFoldersDialogCommand = new RelayCommand(_ => OpenFoldersDialog());
         PlayPauseCommand = new RelayCommand(_ => PlayPause(), _ => Musics.Count > 0);
         NextCommand = new RelayCommand(_ => PlayNext(), _ => Musics.Count > 0);
         PreviousCommand = new RelayCommand(_ => PlayPrevious(), _ => Musics.Count > 0);
-        PlayMusicCommand = new RelayCommand(parameter => PlayMusic(parameter as MusicItem),
-                                            parameter => parameter is MusicItem);
+        PlayMusicCommand = new RelayCommand(parameter => PlayMusic(ExtractMusic(parameter)),
+                                            parameter => ExtractMusic(parameter) is not null);
 
         // Fin de piste : on enchaîne automatiquement sur la suivante.
         _audioPlayer.Ended += (_, _) => PlayNext();
@@ -44,18 +45,58 @@ public class MainViewModel : ViewModelBase
         RefreshLibrary();
     }
 
-    /// <summary>Musiques affichées sur la page d'accueil, triées par titre.</summary>
-    public ObservableCollection<MusicItem> Musics { get; }
+    /// <summary>Lignes de musiques affichées sur la page d'accueil, triées par titre.</summary>
+    public ObservableCollection<MusicRowViewModel> Musics { get; }
 
     /// <summary>Vrai tant qu'aucune musique n'est à afficher (état vide de l'accueil).</summary>
     public bool HasNoMusics => Musics.Count == 0;
 
     /// <summary>Musique en cours de lecture ; null si aucune ou liste vide.</summary>
-    public MusicItem? CurrentMusic =>
-        _currentIndex >= 0 && _currentIndex < Musics.Count ? Musics[_currentIndex] : null;
+    public MusicItem? CurrentMusic => RowAt(_currentIndex)?.Music;
 
     /// <summary>Glyphe du bouton lecture/pause : pause si en lecture, sinon lecture.</summary>
     public string PlayPauseGlyph => _audioPlayer.IsPlaying ? "\uE769" : "\uE768";
+
+    /// <summary>Ligne « Titre — Artiste » affichée au-dessus de la barre de progression.</summary>
+    public string CurrentTrackText
+    {
+        get
+        {
+            MusicItem? music = CurrentMusic;
+            if (music is null)
+            {
+                return string.Empty;
+            }
+
+            return string.IsNullOrEmpty(music.Artist) ? music.Title : $"{music.Title} — {music.Artist}";
+        }
+    }
+
+    /// <summary>Position de lecture dans la piste en cours.</summary>
+    public TimeSpan Position => _audioPlayer.Position;
+
+    /// <summary>Durée de référence de la piste en cours (lecteur, sinon métadonnées).</summary>
+    public TimeSpan PlaybackDuration
+    {
+        get
+        {
+            TimeSpan playerDuration = _audioPlayer.Duration;
+            return playerDuration > TimeSpan.Zero ? playerDuration : CurrentMusic?.Duration ?? TimeSpan.Zero;
+        }
+    }
+
+    /// <summary>Avancement de la lecture, entre 0 et 1 ; 0 si la durée est inconnue.</summary>
+    public double PositionRatio
+    {
+        get
+        {
+            TimeSpan duration = PlaybackDuration;
+            return duration > TimeSpan.Zero ? Math.Clamp(Position / duration, 0, 1) : 0;
+        }
+    }
+
+    /// <summary>Temps affiché « 1:23 / 3:45 » au-dessus de la barre de progression.</summary>
+    public string PlaybackTimeText => $"{MusicFormatting.Duration(Position)} / {MusicFormatting.Duration(PlaybackDuration)}";
 
     /// <summary>Ouvre le menu « Fichier » et son option d'accès aux dossiers de musique.</summary>
     public ICommand OpenFoldersDialogCommand { get; }
@@ -77,6 +118,18 @@ public class MainViewModel : ViewModelBase
     public event EventHandler<MusicFoldersViewModel>? FoldersDialogRequested;
 
     /// <summary>
+    /// Recalcule l'affichage de la progression depuis l'état du lecteur.
+    /// La vue l'appelle à intervalle régulier (minuteur d'interface).
+    /// </summary>
+    public void UpdateProgress()
+    {
+        OnPropertyChanged(nameof(Position));
+        OnPropertyChanged(nameof(PositionRatio));
+        OnPropertyChanged(nameof(PlaybackTimeText));
+        OnPropertyChanged(nameof(PlaybackDuration));
+    }
+
+    /// <summary>
     /// Recharge la liste affichée : dossiers répertoriés -> scan des fichiers
     /// audio -> tri par titre. Appelée au démarrage et à la fermeture du
     /// pop-up des dossiers. La lecture en cours est arrêtée : la playlist
@@ -90,12 +143,11 @@ public class MainViewModel : ViewModelBase
         Musics.Clear();
         foreach (MusicItem music in _musicLibrary.Scan(_folderRepository.Folders.Select(folder => folder.FullPath)))
         {
-            Musics.Add(music);
+            Musics.Add(new MusicRowViewModel(music));
         }
 
         OnPropertyChanged(nameof(HasNoMusics));
-        OnPropertyChanged(nameof(CurrentMusic));
-        OnPropertyChanged(nameof(PlayPauseGlyph));
+        NotifyCurrentChanged();
         CommandManager.InvalidateRequerySuggested();
     }
 
@@ -117,7 +169,7 @@ public class MainViewModel : ViewModelBase
 
         if (_currentIndex < 0)
         {
-            PlayMusic(Musics[0]);
+            PlayAtIndex(0);
             return;
         }
 
@@ -140,16 +192,14 @@ public class MainViewModel : ViewModelBase
             return;
         }
 
-        int index = Musics.IndexOf(music);
-        if (index < 0)
+        for (int i = 0; i < Musics.Count; i++)
         {
-            return;
+            if (ReferenceEquals(Musics[i].Music, music) || Musics[i].Music.FilePath == music.FilePath)
+            {
+                PlayAtIndex(i);
+                return;
+            }
         }
-
-        _currentIndex = index;
-        _audioPlayer.Play(music.FilePath);
-        OnPropertyChanged(nameof(CurrentMusic));
-        OnPropertyChanged(nameof(PlayPauseGlyph));
     }
 
     /// <summary>Piste suivante avec rebouclage ; joue la première si aucune en cours.</summary>
@@ -171,9 +221,36 @@ public class MainViewModel : ViewModelBase
             return;
         }
 
+        // Surlignage : seule la ligne de la piste en cours est mise en avant.
+        MusicRowViewModel? previousRow = RowAt(_currentIndex);
+        if (previousRow is not null)
+        {
+            previousRow.IsCurrent = false;
+        }
         _currentIndex = index;
-        _audioPlayer.Play(Musics[index].FilePath);
-        OnPropertyChanged(nameof(CurrentMusic));
-        OnPropertyChanged(nameof(PlayPauseGlyph));
+        MusicRowViewModel currentRow = RowAt(index)!; // index validé juste au-dessus
+        currentRow.IsCurrent = true;
+
+        _audioPlayer.Play(Musics[index].Music.FilePath);
+        NotifyCurrentChanged();
     }
+
+    private MusicRowViewModel? RowAt(int index) =>
+        index >= 0 && index < Musics.Count ? Musics[index] : null;
+
+    /// <summary>Notifie tous les affichages dépendant de la piste en cours.</summary>
+    private void NotifyCurrentChanged()
+    {
+        OnPropertyChanged(nameof(CurrentMusic));
+        OnPropertyChanged(nameof(CurrentTrackText));
+        OnPropertyChanged(nameof(PlayPauseGlyph));
+        UpdateProgress();
+    }
+
+    private static MusicItem? ExtractMusic(object? parameter) => parameter switch
+    {
+        MusicRowViewModel row => row.Music,
+        MusicItem music => music,
+        _ => null
+    };
 }

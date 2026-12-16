@@ -17,6 +17,12 @@ public class WpfAudioPlayer : IAudioPlayer
 
     public bool IsPlaying { get; private set; }
 
+    public TimeSpan Position => _player.Position;
+
+    public TimeSpan Duration => _player.NaturalDuration.HasTimeSpan
+        ? _player.NaturalDuration.TimeSpan
+        : TimeSpan.Zero;
+
     public WpfAudioPlayer()
     {
         _player.MediaEnded += (_, _) =>

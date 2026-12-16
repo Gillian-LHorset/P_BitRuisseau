@@ -27,8 +27,9 @@ public class MusicLibraryScanTests : IDisposable
     }
 
     [Fact]
-    public void Scan_UneMusique_RenvoieUneSeuleLigne()
+    public void Scan_DossierAvecUneMusique_RenvoieUneSeuleLigne()
     {
+        // US « home-1_music » : dossier ajouté contenant directement une musique.
         string folder = _temp.CreateSubDirectory("une");
         TestAudioFactory.CreateMp3(folder, "01 - Alone.mp3", title: "Alone", artist: "Ghost", year: "2015");
 
@@ -36,6 +37,50 @@ public class MusicLibraryScanTests : IDisposable
 
         BitRuisseau.Core.Models.MusicItem music = Assert.Single(musics);
         Assert.Equal("Alone", music.Title);
+    }
+
+    [Fact]
+    public void Scan_MusiqueDansUnSousDossier_RenvoieUneSeuleLigne()
+    {
+        // US « home-1_music » : la musique est dans un sous-dossier du dossier ajouté.
+        string folder = _temp.CreateSubDirectory("parent");
+        string subFolder = Directory.CreateDirectory(Path.Combine(folder, "sous-dossier")).FullName;
+        TestAudioFactory.CreateMp3(subFolder, "01 - Alone.mp3", title: "Alone", artist: "Ghost", year: "2015");
+
+        IReadOnlyList<BitRuisseau.Core.Models.MusicItem> musics = _library.Scan(new[] { folder });
+
+        BitRuisseau.Core.Models.MusicItem music = Assert.Single(musics);
+        Assert.Equal("Alone", music.Title);
+        Assert.Contains("sous-dossier", music.FilePath);
+    }
+
+    [Fact]
+    public void Scan_DossierEtSousDossierConfigures_PasDeDoublon()
+    {
+        // Dossier parent et sous-dossier tous deux répertoriés : la musique
+        // du sous-dossier ne doit apparaître qu'une seule fois.
+        string parent = _temp.CreateSubDirectory("parent");
+        string child = Directory.CreateDirectory(Path.Combine(parent, "enfant")).FullName;
+        TestAudioFactory.CreateMp3(child, "unique.mp3", title: "Unique");
+        TestAudioFactory.CreateMp3(parent, "racine.mp3", title: "Racine");
+
+        IReadOnlyList<BitRuisseau.Core.Models.MusicItem> musics = _library.Scan(new[] { parent, child });
+
+        Assert.Equal(2, musics.Count);
+        Assert.Equal(2, musics.Select(music => music.FilePath).Distinct(StringComparer.OrdinalIgnoreCase).Count());
+        Assert.Equal(new[] { "Racine", "Unique" }, musics.Select(music => music.Title));
+    }
+
+    [Fact]
+    public void Scan_SousDossiersImbriques_TrouveLesMusiques()
+    {
+        string root = _temp.CreateSubDirectory("racine");
+        string level1 = Directory.CreateDirectory(Path.Combine(root, "niveau1")).FullName;
+        string level2 = Directory.CreateDirectory(Path.Combine(level1, "niveau2")).FullName;
+        TestAudioFactory.CreateMp3(level2, "profonde.mp3", title: "Profonde");
+
+        BitRuisseau.Core.Models.MusicItem music = Assert.Single(_library.Scan(new[] { root }));
+        Assert.Equal("Profonde", music.Title);
     }
 
     [Fact]

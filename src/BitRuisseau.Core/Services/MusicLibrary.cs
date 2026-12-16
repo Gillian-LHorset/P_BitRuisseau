@@ -21,13 +21,21 @@ public class MusicLibrary
     }
 
     /// <summary>
-    /// Scanne tous les dossiers indiqués et renvoie les musiques triées par
-    /// titre (insensible à la casse). L'ordre est stable : deux titres
-    /// identiques conservent leur ordre de scan, départagés par chemin.
+    /// Scanne tous les dossiers indiqués (sous-dossiers inclus) et renvoie
+    /// les musiques triées par titre (insensible à la casse). L'ordre est
+    /// stable : deux titres identiques conservent leur ordre de scan,
+    /// départagés par chemin. Un fichier présent dans plusieurs dossiers
+    /// répertoriés (dossier parent + sous-dossier) n'est compté qu'une fois.
     /// </summary>
     public IReadOnlyList<MusicItem> Scan(IEnumerable<string> folders)
     {
-        return SortByTitle(folders.SelectMany(EnumerateAudioFiles).Select(_metadataReader.Read));
+        return SortByTitle(folders
+            .SelectMany(EnumerateAudioFiles)
+            // Déduplication par chemin : un dossier et son sous-dossier peuvent
+            // être répertoriés en même temps, la même musique ne doit pas
+            // apparaître deux fois sur la page d'accueil.
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Select(_metadataReader.Read));
     }
 
     /// <summary>Tri alphabétique par titre, insensible à la casse et stable.</summary>
@@ -42,8 +50,9 @@ public class MusicLibrary
     }
 
     /// <summary>
-    /// Fichiers audio du dossier (niveau racine, sans récursion). Un dossier
-    /// absent, vide ou inaccessible donne simplement une liste vide.
+    /// Fichiers audio du dossier, y compris dans ses sous-dossiers (parcours
+    /// récursif). Un dossier absent, vide ou inaccessible donne simplement
+    /// une liste vide ; les sous-dossiers inaccessibles sont ignorés.
     /// </summary>
     private static IEnumerable<string> EnumerateAudioFiles(string folder)
     {
@@ -55,7 +64,12 @@ public class MusicLibrary
         IEnumerable<string> files;
         try
         {
-            files = Directory.EnumerateFiles(folder);
+            // IgnoreInaccessible : un sous-dossier sans permission n'interrompt pas le scan.
+            files = Directory.EnumerateFiles(folder, "*", new EnumerationOptions
+            {
+                RecurseSubdirectories = true,
+                IgnoreInaccessible = true
+            });
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {

@@ -4,10 +4,12 @@
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         xmlns:local="clr-namespace:BitRuisseau"
+        xmlns:views="clr-namespace:BitRuisseau.Views"
         mc:Ignorable="d"
         Title="MainWindow" Height="450" Width="800">
 
     <Window.Resources>
+        <views:NullToCollapsedConverter x:Key="NullToCollapsed"/>
         <Style x:Key="PlayerButton" TargetType="Button">
             <Setter Property="Width" Value="48"/>
             <Setter Property="Height" Value="32"/>
@@ -32,6 +34,13 @@
             <Setter Property="Orientation" Value="Horizontal"/>
             <Setter Property="Height" Value="24"/>
             <Setter Property="VerticalAlignment" Value="Center"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <!-- La musique en cours de lecture est surlignée -->
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding IsCurrent}" Value="True">
+                    <Setter Property="Background" Value="#33007ACC"/>
+                </DataTrigger>
+            </Style.Triggers>
         </Style>
 
         <!-- Largeurs de colonnes, partagées par l'en-tête et les musiques -->
@@ -98,19 +107,18 @@
                     <ItemsControl.ItemTemplate>
                         <DataTemplate>
                             <StackPanel Style="{StaticResource MusicRow}"
-                                        Background="Transparent"
-                                        ToolTip="{Binding FilePath}">
+                                        ToolTip="{Binding Music.FilePath}">
                                 <StackPanel.InputBindings>
                                     <!-- Double-clic sur une ligne : lance la lecture de la musique -->
                                     <MouseBinding Gesture="LeftDoubleClick"
                                                   Command="{Binding DataContext.PlayMusicCommand, RelativeSource={RelativeSource AncestorType={x:Type ItemsControl}}}"
                                                   CommandParameter="{Binding}"/>
                                 </StackPanel.InputBindings>
-                                <TextBlock Style="{StaticResource ColTitre}"   Text="{Binding Title}"       Margin="8,0,0,0" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
-                                <TextBlock Style="{StaticResource ColArtiste}" Text="{Binding Artist}"      Margin="8,0,0,0" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
-                                <TextBlock Style="{StaticResource ColAnnee}"   Text="{Binding Year}"        Margin="8,0,0,0" VerticalAlignment="Center"/>
-                                <TextBlock Style="{StaticResource ColDuree}"   Text="{Binding DurationText}" Margin="8,0,0,0" VerticalAlignment="Center"/>
-                                <TextBlock Style="{StaticResource ColTaille}"  Text="{Binding SizeText}"    Margin="8,0,0,0" VerticalAlignment="Center"/>
+                                <TextBlock Style="{StaticResource ColTitre}"   Text="{Binding Music.Title}"       Margin="8,0,0,0" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                                <TextBlock Style="{StaticResource ColArtiste}" Text="{Binding Music.Artist}"      Margin="8,0,0,0" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                                <TextBlock Style="{StaticResource ColAnnee}"   Text="{Binding Music.Year}"        Margin="8,0,0,0" VerticalAlignment="Center"/>
+                                <TextBlock Style="{StaticResource ColDuree}"   Text="{Binding Music.DurationText}" Margin="8,0,0,0" VerticalAlignment="Center"/>
+                                <TextBlock Style="{StaticResource ColTaille}"  Text="{Binding Music.SizeText}"    Margin="8,0,0,0" VerticalAlignment="Center"/>
                             </StackPanel>
                         </DataTemplate>
                     </ItemsControl.ItemTemplate>
@@ -129,12 +137,41 @@
         </Grid>
 
         <!-- ============ Barre de lecture (bas) ============ -->
-        <Border Grid.Row="2" Padding="10,8" MinHeight="60">
-            <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
-                <Button Style="{StaticResource PlayerButton}" Content="&#xE76B;" x:Name="BtnPrecedent" ToolTip="Précédent" Command="{Binding PreviousCommand}"/>
-                <Button Style="{StaticResource PlayerButton}" Content="{Binding PlayPauseGlyph}" x:Name="BtnLecture"  ToolTip="Lecture / Pause" Command="{Binding PlayPauseCommand}"/>
-                <Button Style="{StaticResource PlayerButton}" Content="&#xE76C;" x:Name="BtnSuivant"  ToolTip="Suivant" Command="{Binding NextCommand}"/>
-            </StackPanel>
+        <Border Grid.Row="2" Padding="10,6" MinHeight="60">
+            <Grid>
+                <Grid.RowDefinitions>
+                    <!-- Piste en cours + progression, au-dessus des boutons -->
+                    <RowDefinition Height="Auto"/>
+                    <!-- Boutons Précédent / Play-Pause / Suivant -->
+                    <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
+
+                <!-- Piste en cours et barre de progression -->
+                <StackPanel Grid.Row="0">
+                    <TextBlock Text="{Binding CurrentTrackText}"
+                               HorizontalAlignment="Center"
+                               FontSize="13"
+                               Margin="0,2,0,4"
+                               TextTrimming="CharacterEllipsis"
+                               Visibility="{Binding CurrentMusic, Converter={StaticResource NullToCollapsed}}"/>
+                    <Grid>
+                        <ProgressBar Minimum="0" Maximum="1" Value="{Binding PositionRatio, Mode=OneWay}"
+                                     Height="6" Background="#FFE0E0E0" Foreground="#FF007ACC" BorderThickness="0"/>
+                    </Grid>
+                    <TextBlock Text="{Binding PlaybackTimeText}"
+                               HorizontalAlignment="Center"
+                               FontSize="11"
+                               Foreground="#FF606060"
+                               Margin="0,2,0,2"/>
+                </StackPanel>
+
+                <!-- Contrôles de lecture -->
+                <StackPanel Grid.Row="1" Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
+                    <Button Style="{StaticResource PlayerButton}" Content="&#xE76B;" x:Name="BtnPrecedent" ToolTip="Précédent" Command="{Binding PreviousCommand}"/>
+                    <Button Style="{StaticResource PlayerButton}" Content="{Binding PlayPauseGlyph}" x:Name="BtnLecture"  ToolTip="Lecture / Pause" Command="{Binding PlayPauseCommand}"/>
+                    <Button Style="{StaticResource PlayerButton}" Content="&#xE76C;" x:Name="BtnSuivant"  ToolTip="Suivant" Command="{Binding NextCommand}"/>
+                </StackPanel>
+            </Grid>
         </Border>
     </Grid>
 </Window>

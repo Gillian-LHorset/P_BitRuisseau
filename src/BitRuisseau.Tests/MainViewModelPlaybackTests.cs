@@ -36,7 +36,7 @@ public class MainViewModelPlaybackTests : IDisposable
 
         Assert.Single(_player.PlayedPaths);
         Assert.EndsWith("a.mp3", _player.PlayedPaths[0]);
-        Assert.Equal(_viewModel.Musics[0], _viewModel.CurrentMusic);
+        Assert.Equal(_viewModel.Musics[0].Music, _viewModel.CurrentMusic);
         Assert.True(_player.IsPlaying);
         Assert.Equal("\uE769", _viewModel.PlayPauseGlyph);
     }
@@ -80,7 +80,7 @@ public class MainViewModelPlaybackTests : IDisposable
         ((ICommand)_viewModel.PlayMusicCommand).Execute(_viewModel.Musics[2]);
 
         Assert.EndsWith("c.mp3", Assert.Single(_player.PlayedPaths));
-        Assert.Equal(_viewModel.Musics[2], _viewModel.CurrentMusic);
+        Assert.Equal(_viewModel.Musics[2].Music, _viewModel.CurrentMusic);
     }
 
     [Fact]
@@ -112,13 +112,13 @@ public class MainViewModelPlaybackTests : IDisposable
 
         Assert.Equal(2, _player.PlayedPaths.Count);
         Assert.EndsWith("b.mp3", _player.PlayedPaths[^1]);
-        Assert.Equal(_viewModel.Musics[1], _viewModel.CurrentMusic);
+        Assert.Equal(_viewModel.Musics[1].Music, _viewModel.CurrentMusic);
     }
 
     [Fact]
     public void FinDeDernierePiste_ReboucleSurLaPremiere()
     {
-        ((ICommand)_viewModel.PlayMusicCommand).Execute(_viewModel.Musics[2]); // Charlie
+        ((ICommand)_viewModel.PlayMusicCommand).Execute(_viewModel.Musics[2].Music); // Charlie
         _player.RaiseEnded();
 
         Assert.Equal(2, _player.PlayedPaths.Count);

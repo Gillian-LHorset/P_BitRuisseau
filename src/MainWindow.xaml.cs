@@ -10,6 +10,10 @@ namespace BitRuisseau {
     /// </summary>
     public partial class MainWindow : Window {
         private readonly MainViewModel _viewModel;
+        private readonly System.Windows.Threading.DispatcherTimer _progressTimer = new() {
+            // Rythme de rafraîchissement de la barre de progression.
+            Interval = TimeSpan.FromMilliseconds(250)
+        };
 
         public MainWindow() {
             InitializeComponent();
@@ -20,6 +24,11 @@ namespace BitRuisseau {
 
             // La VM demande l'ouverture du pop-up ; la vue seule sait l'afficher.
             _viewModel.FoldersDialogRequested += OnFoldersDialogRequested;
+
+            // La vue seule maîtrise le rythme de l'interface : elle pilote le
+            // rafraîchissement de la progression de lecture.
+            _progressTimer.Tick += (_, _) => _viewModel.UpdateProgress();
+            _progressTimer.Start();
         }
 
         private void OnFoldersDialogRequested(object? sender, MusicFoldersViewModel foldersViewModel) {

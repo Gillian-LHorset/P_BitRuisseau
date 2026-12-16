@@ -18,6 +18,11 @@ public class FakeAudioPlayer : IAudioPlayer
 
     public bool IsPlaying { get; private set; }
 
+    /// <summary>Position et durée simulées, pilotées par les tests.</summary>
+    public TimeSpan Position { get; set; }
+
+    public TimeSpan Duration { get; set; }
+
     public event EventHandler? Ended;
 
     public void Play(string filePath)

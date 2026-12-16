@@ -38,7 +38,7 @@ public class MainViewModelTests : IDisposable
         // Nouvelle instance : simule le redémarrage de l'application.
         var restarted = new MainViewModel(new FolderRepository(_store.FullPath));
 
-        BitRuisseau.Core.Models.MusicItem music = Assert.Single(restarted.Musics);
+        BitRuisseau.Core.Models.MusicItem music = Assert.Single(restarted.Musics).Music;
         Assert.Equal("Persistée", music.Title);
         Assert.False(restarted.HasNoMusics);
     }
@@ -69,6 +69,22 @@ public class MainViewModelTests : IDisposable
     }
 
     [Fact]
+    public void Refresh_AvecMusiqueDansSousDossier_AfficheLaMusique()
+    {
+        // US « home-1_music » : sous-dossier contenant la musique.
+        string folder = _store.CreateSubDirectory("avec-sous-dossier");
+        string subFolder = Directory.CreateDirectory(Path.Combine(folder, "albums")).FullName;
+        TestAudioFactory.CreateMp3(subFolder, "piste.mp3", title: "En Profondeur");
+        _repository.Add(folder);
+
+        _viewModel.RefreshLibrary();
+
+        BitRuisseau.Core.Models.MusicItem music = Assert.Single(_viewModel.Musics).Music;
+        Assert.Equal("En Profondeur", music.Title);
+        Assert.False(_viewModel.HasNoMusics);
+    }
+
+    [Fact]
     public void Refresh_CinqMusiques_ListeTrieePresente()
     {
         string folder = _store.CreateSubDirectory("cinq");
@@ -82,7 +98,7 @@ public class MainViewModelTests : IDisposable
         _viewModel.RefreshLibrary();
 
         Assert.Equal(new[] { "Alpha", "bravo", "Charlie", "Delta", "Echo" },
-                     _viewModel.Musics.Select(music => music.Title));
+                     _viewModel.Musics.Select(row => row.Music.Title));
     }
 
     [Fact]

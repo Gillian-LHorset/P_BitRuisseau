@@ -9,6 +9,12 @@ public interface IAudioPlayer
     /// <summary>Vrai tant qu'une piste est en cours de lecture (faux en pause).</summary>
     bool IsPlaying { get; }
 
+    /// <summary>Position de lecture dans la piste en cours.</summary>
+    TimeSpan Position { get; }
+
+    /// <summary>Durée totale de la piste en cours ; zéro si inconnue.</summary>
+    TimeSpan Duration { get; }
+
     /// <summary>Charge et lance la lecture du fichier indiqué.</summary>
     void Play(string filePath);
 
