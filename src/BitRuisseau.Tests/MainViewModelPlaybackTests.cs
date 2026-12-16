@@ -126,17 +126,47 @@ public class MainViewModelPlaybackTests : IDisposable
     }
 
     [Fact]
-    public void Refresh_ArreteLaLectureEtReinitialise()
+    public void Refresh_MusiqueCouranteEncorePresente_LaLectureContinue()
     {
-        ((ICommand)_viewModel.PlayPauseCommand).Execute(null);
+        ((ICommand)_viewModel.PlayPauseCommand).Execute(null); // Alpha
+        int playCountBeforeRefresh = _player.PlayedPaths.Count;
+
+        // Un simple changement de bibliothèque (ajout de fichier ailleurs, par
+        // exemple) ne doit pas interrompre la musique en cours.
+        _viewModel.RefreshLibrary();
+
+        Assert.Equal(playCountBeforeRefresh, _player.PlayedPaths.Count);
+        Assert.Equal(0, _player.StopCalls - 1); // seul l'arrêt initial du constructeur
+        Assert.True(_player.IsPlaying);
+        Assert.Equal(_viewModel.Musics[0].Music, _viewModel.CurrentMusic);
+        Assert.True(_viewModel.Musics[0].IsCurrent, "la ligne de la musique en cours reste surlignée");
+    }
+
+    [Fact]
+    public void Refresh_MusiqueCouranteSupprimee_LaLectureEstArretee()
+    {
+        ((ICommand)_viewModel.PlayPauseCommand).Execute(null); // Alpha
+        File.Delete(((BitRuisseau.Core.Models.MusicItem)_viewModel.CurrentMusic!).FilePath);
 
         _viewModel.RefreshLibrary();
 
-        // Le constructeur a déjà arrêté la lecture au chargement initial ;
-        // le rafraîchissement doit en avoir provoqué un second.
-        Assert.Equal(2, _player.StopCalls);
         Assert.Null(_viewModel.CurrentMusic);
+        Assert.False(_player.IsPlaying);
+        Assert.All(_viewModel.Musics, row => Assert.False(row.IsCurrent));
         Assert.Equal("\uE768", _viewModel.PlayPauseGlyph);
+    }
+
+    [Fact]
+    public void Refresh_SansLecture_RienNeChange()
+    {
+        _viewModel.RefreshLibrary();
+
+        // Sans musique en cours, chaque rafraîchissement appelle Stop par
+        // précaution (initial du constructeur + celui-ci) ; aucune lecture.
+        Assert.Equal(2, _player.StopCalls);
+        Assert.Empty(_player.PlayedPaths);
+        Assert.Equal(3, _viewModel.Musics.Count);
+        Assert.False(_player.IsPlaying);
     }
 
     public void Dispose() => _store.Dispose();

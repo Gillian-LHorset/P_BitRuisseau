@@ -55,14 +55,28 @@ public class MainViewModelNowPlayingTests : IDisposable
     }
 
     [Fact]
-    public void Refresh_LeSurlignageEtLeBandeauSontReinitialises()
+    public void Refresh_MusiqueCouranteSupprimee_LeSurlignageEtLeBandeauSontReinitialises()
     {
         ((ICommand)_viewModel.PlayMusicCommand).Execute(_viewModel.Musics[0]);
+        File.Delete(_viewModel.Musics[0].Music.FilePath); // suppression via l'explorateur
 
         _viewModel.RefreshLibrary();
 
         Assert.All(_viewModel.Musics, row => Assert.False(row.IsCurrent));
         Assert.Equal(string.Empty, _viewModel.CurrentTrackText);
+    }
+
+    [Fact]
+    public void Refresh_MusiqueCouranteEncorePresente_LeSurlignageEstConserve()
+    {
+        ((ICommand)_viewModel.PlayMusicCommand).Execute(_viewModel.Musics[0]);
+
+        // Changement de bibliothèque sans suppression : la ligne en lecture
+        // reste surlignée et le bandeau affiche toujours la piste.
+        _viewModel.RefreshLibrary();
+
+        Assert.True(_viewModel.Musics[0].IsCurrent);
+        Assert.Equal("Alpha — Auteur A", _viewModel.CurrentTrackText);
     }
 
     [Fact]

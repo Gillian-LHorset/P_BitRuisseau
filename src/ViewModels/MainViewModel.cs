@@ -51,6 +51,10 @@ public class MainViewModel : ViewModelBase
     /// <summary>Vrai tant qu'aucune musique n'est à afficher (état vide de l'accueil).</summary>
     public bool HasNoMusics => Musics.Count == 0;
 
+    /// <summary>Chemins des dossiers répertoriés, pour la surveillance du disque.</summary>
+    public IReadOnlyList<string> FolderPaths =>
+        _folderRepository.Folders.Select(folder => folder.FullPath).ToList();
+
     /// <summary>Musique en cours de lecture ; null si aucune ou liste vide.</summary>
     public MusicItem? CurrentMusic => RowAt(_currentIndex)?.Music;
 
@@ -131,14 +135,14 @@ public class MainViewModel : ViewModelBase
 
     /// <summary>
     /// Recharge la liste affichée : dossiers répertoriés -> scan des fichiers
-    /// audio -> tri par titre. Appelée au démarrage et à la fermeture du
-    /// pop-up des dossiers. La lecture en cours est arrêtée : la playlist
-    /// vient de changer.
+    /// audio -> tri par titre. Appelée au démarrage, à la fermeture du pop-up
+    /// des dossiers et quand le disque change (fichier supprimé dans
+    /// l'explorateur, par exemple). La lecture en cours est conservée si son
+    /// fichier existe toujours ; elle n'est arrêtée que s'il a disparu.
     /// </summary>
     public void RefreshLibrary()
     {
-        _audioPlayer.Stop();
-        _currentIndex = -1;
+        string? currentPath = CurrentMusic?.FilePath;
 
         Musics.Clear();
         foreach (MusicItem music in _musicLibrary.Scan(_folderRepository.Folders.Select(folder => folder.FullPath)))
@@ -146,10 +150,28 @@ public class MainViewModel : ViewModelBase
             Musics.Add(new MusicRowViewModel(music));
         }
 
+        // La musique en cours reste en place si son fichier existe toujours
+        // (le lecteur n'est pas touché : la lecture ne s'interrompt pas).
+        int preservedIndex = currentPath is null ? -1 : IndexOfPath(currentPath);
+        if (preservedIndex >= 0)
+        {
+            _currentIndex = preservedIndex;
+            Musics[preservedIndex].IsCurrent = true;
+        }
+        else
+        {
+            _currentIndex = -1;
+            _audioPlayer.Stop();
+        }
+
         OnPropertyChanged(nameof(HasNoMusics));
         NotifyCurrentChanged();
         CommandManager.InvalidateRequerySuggested();
     }
+
+    private int IndexOfPath(string filePath) =>
+        Musics.ToList().FindIndex(row =>
+            string.Equals(row.Music.FilePath, filePath, StringComparison.OrdinalIgnoreCase));
 
     private void OpenFoldersDialog()
     {
