@@ -169,9 +169,18 @@ public class MainViewModel : ViewModelBase
         CommandManager.InvalidateRequerySuggested();
     }
 
-    private int IndexOfPath(string filePath) =>
-        Musics.ToList().FindIndex(row =>
-            string.Equals(row.Music.FilePath, filePath, StringComparison.OrdinalIgnoreCase));
+    private int IndexOfPath(string filePath)
+    {
+        for (int i = 0; i < Musics.Count; i++)
+        {
+            if (string.Equals(Musics[i].Music.FilePath, filePath, StringComparison.OrdinalIgnoreCase))
+            {
+                return i;
+            }
+        }
+
+        return -1;
+    }
 
     private void OpenFoldersDialog()
     {

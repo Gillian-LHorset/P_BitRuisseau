@@ -96,6 +96,26 @@
       "description": "",
       "duration": 10,
       "status": "DONE"
+    },
+    {
+      "id": "5da9e6fd-c41d-4155-a7e3-52b4ab932ae4",
+      "type": "commitless",
+      "author": "Gillian-LHorset",
+      "date": "2026-12-16T15:10:00.000Z",
+      "name": "Réunion de crise avec le chef de projet",
+      "description": "",
+      "duration": 40,
+      "status": "DONE"
+    },
+    {
+      "id": "644ab918-101c-4ffc-b4f0-063e07548021",
+      "type": "commitless",
+      "author": "Gillian-LHorset",
+      "date": "2026-12-16T15:11:00.000Z",
+      "name": "User Stories",
+      "description": "US du média connecté",
+      "duration": 30,
+      "status": "DONE"
     }
   ]
 }
