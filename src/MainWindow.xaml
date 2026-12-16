@@ -24,6 +24,16 @@
             <Setter Property="Padding" Value="14,8"/>
         </Style>
 
+        <!-- Bascule de l'état vide de l'accueil -->
+        <BooleanToVisibilityConverter x:Key="BoolToVisibility"/>
+
+        <!-- Hauteur des lignes de musique : 24 px, pour 13 lignes visibles -->
+        <Style x:Key="MusicRow" TargetType="StackPanel">
+            <Setter Property="Orientation" Value="Horizontal"/>
+            <Setter Property="Height" Value="24"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+        </Style>
+
         <!-- Largeurs de colonnes, partagées par l'en-tête et les musiques -->
         <Style x:Key="ColTitre"   TargetType="TextBlock">
             <Setter Property="Width" Value="320"/>
@@ -60,31 +70,57 @@
             </MenuItem>
         </Menu>
 
-        <!-- ============ Grand StackPanel vertical (centre) ============ -->
-        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
-            <StackPanel x:Name="MusiquesPanel" Orientation="Vertical">
+        <!-- ============ Page d'accueil (centre) ============ -->
+        <Grid Grid.Row="1">
+            <Grid.RowDefinitions>
+                <!-- En-tête des colonnes, toujours visible -->
+                <RowDefinition Height="Auto"/>
+                <!-- Zone de liste défilante à hauteur fixe : 13 lignes de 24 px -->
+                <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
 
-                <!-- En-tête des colonnes : StackPanel horizontal -->
-                <StackPanel Orientation="Horizontal">
-                    <TextBlock Style="{StaticResource ColTitre}"   Text="Titre"/>
-                    <TextBlock Style="{StaticResource ColArtiste}" Text="Artiste"/>
-                    <TextBlock Style="{StaticResource ColAnnee}"   Text="Année"/>
-                    <TextBlock Style="{StaticResource ColDuree}"   Text="Durée"/>
-                    <TextBlock Style="{StaticResource ColTaille}"  Text="Taille"/>
-                </StackPanel>
-
-                <!-- Musiques : une ligne par musique, des TextBlock -->
-                <StackPanel x:Name="MusiquesList" Orientation="Vertical"/>
-
-                <!-- Message d'état vide, centré dans la zone -->
-                <TextBlock x:Name="EmptyState"
-                           Text="Aucune musique pour le moment, vous pouvez en ajouter via l'onglet Fichier."
-                           HorizontalAlignment="Center"
-                           Margin="0,40,0,0"
-                           IsHitTestVisible="False"/>
-
+            <!-- En-tête des colonnes : StackPanel horizontal -->
+            <StackPanel Grid.Row="0" Orientation="Horizontal" Background="#FFEEEEEE">
+                <TextBlock Style="{StaticResource ColTitre}"   Text="Titre"   Margin="8,6,0,6"/>
+                <TextBlock Style="{StaticResource ColArtiste}" Text="Artiste" Margin="8,6,0,6"/>
+                <TextBlock Style="{StaticResource ColAnnee}"   Text="Année"   Margin="8,6,0,6"/>
+                <TextBlock Style="{StaticResource ColDuree}"   Text="Durée"   Margin="8,6,0,6"/>
+                <TextBlock Style="{StaticResource ColTaille}"  Text="Taille"  Margin="8,6,0,6"/>
             </StackPanel>
-        </ScrollViewer>
+
+            <!--
+                Liste des musiques : toutes les musiques des dossiers configurés
+                restent présentes (pas de pagination), le ScrollViewer de hauteur
+                fixe ne montre que les 13 premières lignes, le reste au scroll.
+            -->
+            <ScrollViewer Grid.Row="1" Height="312" VerticalScrollBarVisibility="Auto">
+                <ItemsControl ItemsSource="{Binding Musics}">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <StackPanel Style="{StaticResource MusicRow}"
+                                        Background="Transparent"
+                                        ToolTip="{Binding FilePath}">
+                                <TextBlock Style="{StaticResource ColTitre}"   Text="{Binding Title}"       Margin="8,0,0,0" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                                <TextBlock Style="{StaticResource ColArtiste}" Text="{Binding Artist}"      Margin="8,0,0,0" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                                <TextBlock Style="{StaticResource ColAnnee}"   Text="{Binding Year}"        Margin="8,0,0,0" VerticalAlignment="Center"/>
+                                <TextBlock Style="{StaticResource ColDuree}"   Text="{Binding DurationText}" Margin="8,0,0,0" VerticalAlignment="Center"/>
+                                <TextBlock Style="{StaticResource ColTaille}"  Text="{Binding SizeText}"    Margin="8,0,0,0" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </ScrollViewer>
+
+            <!-- État vide : aucun dossier configuré, ou dossiers sans musique -->
+            <TextBlock Grid.Row="0"
+                       Grid.RowSpan="2"
+                       Text="Aucune musique pour le moment, vous pouvez en ajouter via le menu Fichier."
+                       HorizontalAlignment="Center"
+                       VerticalAlignment="Center"
+                       TextAlignment="Center"
+                       IsHitTestVisible="False"
+                       Visibility="{Binding HasNoMusics, Converter={StaticResource BoolToVisibility}}"/>
+        </Grid>
 
         <!-- ============ Barre de lecture (bas) ============ -->
         <Border Grid.Row="2" Padding="10,8" MinHeight="60">

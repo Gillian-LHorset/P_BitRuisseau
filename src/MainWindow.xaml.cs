@@ -27,6 +27,10 @@ namespace BitRuisseau {
                 Owner = this
             };
             dialog.ShowDialog();
+
+            // Le pop-up a pu modifier les dossiers répertoriés : la liste de
+            // l'accueil est rafraîchie à sa fermeture.
+            _viewModel.RefreshLibrary();
         }
     }
 }
