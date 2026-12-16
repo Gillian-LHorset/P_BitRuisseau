@@ -100,6 +100,12 @@
                             <StackPanel Style="{StaticResource MusicRow}"
                                         Background="Transparent"
                                         ToolTip="{Binding FilePath}">
+                                <StackPanel.InputBindings>
+                                    <!-- Double-clic sur une ligne : lance la lecture de la musique -->
+                                    <MouseBinding Gesture="LeftDoubleClick"
+                                                  Command="{Binding DataContext.PlayMusicCommand, RelativeSource={RelativeSource AncestorType={x:Type ItemsControl}}}"
+                                                  CommandParameter="{Binding}"/>
+                                </StackPanel.InputBindings>
                                 <TextBlock Style="{StaticResource ColTitre}"   Text="{Binding Title}"       Margin="8,0,0,0" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
                                 <TextBlock Style="{StaticResource ColArtiste}" Text="{Binding Artist}"      Margin="8,0,0,0" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
                                 <TextBlock Style="{StaticResource ColAnnee}"   Text="{Binding Year}"        Margin="8,0,0,0" VerticalAlignment="Center"/>
@@ -125,9 +131,9 @@
         <!-- ============ Barre de lecture (bas) ============ -->
         <Border Grid.Row="2" Padding="10,8" MinHeight="60">
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
-                <Button Style="{StaticResource PlayerButton}" Content="&#xE76B;" x:Name="BtnPrecedent" ToolTip="Précédent"/>
-                <Button Style="{StaticResource PlayerButton}" Content="&#xE768;" x:Name="BtnLecture"  ToolTip="Lecture / Pause"/>
-                <Button Style="{StaticResource PlayerButton}" Content="&#xE76C;" x:Name="BtnSuivant"  ToolTip="Suivant"/>
+                <Button Style="{StaticResource PlayerButton}" Content="&#xE76B;" x:Name="BtnPrecedent" ToolTip="Précédent" Command="{Binding PreviousCommand}"/>
+                <Button Style="{StaticResource PlayerButton}" Content="{Binding PlayPauseGlyph}" x:Name="BtnLecture"  ToolTip="Lecture / Pause" Command="{Binding PlayPauseCommand}"/>
+                <Button Style="{StaticResource PlayerButton}" Content="&#xE76C;" x:Name="BtnSuivant"  ToolTip="Suivant" Command="{Binding NextCommand}"/>
             </StackPanel>
         </Border>
     </Grid>
