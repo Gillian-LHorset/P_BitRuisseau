@@ -105,7 +105,7 @@ namespace BitRuisseau {
         private async Task EnsureP2PAsync() {
             if (_p2pViewModel is null) {
                 var catalog = new MusicCatalog(new MusicLibrary(new TagLibMetadataReader()));
-                var service = new P2PService(catalog);
+                var service = new P2PService(catalog, name: "Gillian");
                 var viewModel = new P2PViewModel(service, _folderRepository);
                 _p2pService = service;
                 _p2pViewModel = viewModel;
