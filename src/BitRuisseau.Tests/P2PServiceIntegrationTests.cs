@@ -17,7 +17,7 @@ public class P2PServiceIntegrationTests
         using var serverFiles = new TempDirectory();
         using var clientFiles = new TempDirectory();
         string serverMusicPath = TestAudioFactory.CreateMp3(
-            serverFiles.FullPath, "da-funk.mp3", title: "Da Funk", artist: "Daft Punk", frames: 500);
+            serverFiles.FullPath, "da-funk.mp3", title: "Da Funk", artist: "Daft Punk", frames: 2000);
         var serverCatalog = new MusicCatalog(new MusicLibrary(new TagLibMetadataReader()));
         var clientCatalog = new MusicCatalog(new MusicLibrary(new TagLibMetadataReader()));
         await serverCatalog.RefreshAsync(new[] { serverFiles.FullPath });

@@ -35,7 +35,7 @@ public class MusicProtocolHandlerTests : IDisposable
     public async Task HandleAsync_MusicRequest_RetourneUnChunkDuFichier()
     {
         string path = TestAudioFactory.CreateMp3(
-            _temp.FullPath, "chunk.mp3", title: "Chunk", frames: 500);
+            _temp.FullPath, "chunk.mp3", title: "Chunk", frames: 2000);
         var catalog = new MusicCatalog(new MusicLibrary(new TagLibMetadataReader()));
         await catalog.RefreshAsync(new[] { _temp.FullPath });
         MusicCatalogEntry entry = Assert.Single(catalog.Entries);

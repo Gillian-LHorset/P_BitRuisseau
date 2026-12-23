@@ -10,7 +10,7 @@ public static class MusicProtoMapper
         ArgumentNullException.ThrowIfNull(music);
         return new Song
         {
-            Hash = music.Hash,
+            Hash = MusicHash.Normalize(music.Hash),
             Title = music.Title,
             Artist = music.Artist,
             Album = music.Album,
@@ -24,7 +24,7 @@ public static class MusicProtoMapper
     {
         ArgumentNullException.ThrowIfNull(song);
         return new SharedMusic(
-            song.Hash,
+            MusicHash.Normalize(song.Hash),
             song.Title,
             song.Artist,
             song.Album,

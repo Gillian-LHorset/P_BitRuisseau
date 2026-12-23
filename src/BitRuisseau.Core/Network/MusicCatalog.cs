@@ -108,7 +108,12 @@ public sealed class MusicCatalog
     /// <summary>Retrouve une entrée locale à partir de son hash, sans exposer son chemin.</summary>
     public MusicCatalogEntry? FindByHash(string? hash)
     {
-        if (string.IsNullOrWhiteSpace(hash))
+        string normalizedHash;
+        try
+        {
+            normalizedHash = MusicHash.Normalize(hash);
+        }
+        catch (InvalidDataException)
         {
             return null;
         }
@@ -116,7 +121,7 @@ public sealed class MusicCatalog
         lock (_sync)
         {
             return _entries.FirstOrDefault(entry =>
-                string.Equals(entry.Music.Hash, hash.Trim(), StringComparison.OrdinalIgnoreCase));
+                string.Equals(entry.Music.Hash, normalizedHash, StringComparison.Ordinal));
         }
     }
 
@@ -135,7 +140,7 @@ public sealed class MusicCatalog
         await using var stream = new FileStream(
             filePath, FileMode.Open, FileAccess.Read, FileShare.Read, 81920, useAsync: true);
         var hash = await Blake3.Hasher.HashAsync(stream, cancellationToken).ConfigureAwait(false);
-        return hash.ToString();
+        return MusicHash.Normalize(hash.ToString());
     }
 
     private static long GetSize(string filePath)

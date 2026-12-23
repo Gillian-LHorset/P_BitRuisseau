@@ -14,7 +14,8 @@ public class MusicDownloadManagerTests : IDisposable
     public async Task DownloadAsync_FichierMultiChunks_ConserveLeContenu()
     {
         string sourcePath = TestAudioFactory.CreateMp3(
-            _temp.FullPath, "grosse-musique.mp3", title: "Grosse musique", frames: 500);
+            _temp.FullPath, "grosse-musique.mp3", title: "Grosse musique", frames: 2000);
+        Assert.True(new FileInfo(sourcePath).Length > MusicProtocolHandler.ChunkSize);
         var catalog = new MusicCatalog(new MusicLibrary(new TagLibMetadataReader()));
         await catalog.RefreshAsync(new[] { _temp.FullPath });
         MusicCatalogEntry entry = Assert.Single(catalog.Entries);

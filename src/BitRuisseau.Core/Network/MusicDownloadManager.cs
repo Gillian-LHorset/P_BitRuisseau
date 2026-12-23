@@ -41,6 +41,7 @@ public sealed class MusicDownloadManager
             throw new ArgumentException("L'adresse du pair est obligatoire.", nameof(peerAddress));
         }
         ArgumentNullException.ThrowIfNull(music);
+        music = music with { Hash = MusicHash.Normalize(music.Hash) };
         if (string.IsNullOrWhiteSpace(destinationDirectory))
         {
             throw new ArgumentException("Le dossier de destination est obligatoire.", nameof(destinationDirectory));
@@ -113,7 +114,7 @@ public sealed class MusicDownloadManager
             }
 
             string hash = await ComputeHashAsync(temporaryPath, downloadToken).ConfigureAwait(false);
-            if (!string.Equals(hash, music.Hash, StringComparison.OrdinalIgnoreCase))
+            if (!string.Equals(hash, music.Hash, StringComparison.Ordinal))
             {
                 throw new InvalidDataException("L'empreinte du fichier téléchargé est incorrecte.");
             }

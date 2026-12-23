@@ -17,9 +17,10 @@ namespace BitRuisseau.Core.Network;
 /// </summary>
 public sealed class P2PService : IAsyncDisposable, IP2PTransport, IP2PService
 {
-    public const string ProtocolId = "/bitruisseau/music/1.0.0";
+    public const string ProtocolId = BitRuisseauProtocol.ProtocolId;
     public const string ListenAddress = "/ip4/0.0.0.0/udp/0/quic-v1";
-    public const int MaxMessageSize = 1024 * 1024;
+    public const int MaxRequestBytes = BitRuisseauProtocol.MaxRequestBytes;
+    public const int MaxResponseBytes = BitRuisseauProtocol.MaxResponseBytes;
     public static readonly TimeSpan PeerExpiration = TimeSpan.FromMinutes(5);
     public static readonly TimeSpan SearchTimeout = TimeSpan.FromSeconds(15);
 
@@ -46,10 +47,7 @@ public sealed class P2PService : IAsyncDisposable, IP2PTransport, IP2PService
         _provider = new ServiceCollection()
             .AddLibp2p(builder => builder
                 .WithQuic()
-                .AddRequestResponseProtocol<ProtoRequest, ProtoResponse>(
-                    (request, context, token) => _handler.HandleAsync(request, token),
-                    ProtocolId,
-                    maxMessageSize: MaxMessageSize))
+                .AddProtocol(new BitRuisseauProtocol(_handler)))
             .BuildServiceProvider();
         _peerFactory = _provider.GetRequiredService<IPeerFactory>();
         _peerStore = _provider.GetRequiredService<IPeerStore>();
@@ -222,7 +220,7 @@ public sealed class P2PService : IAsyncDisposable, IP2PTransport, IP2PService
             session = await localPeer.DialAsync(
                 Multiaddress.Decode(peerAddress), cancellationToken).ConfigureAwait(false);
             return await session.DialAsync<
-                RequestResponseProtocol<ProtoRequest, ProtoResponse>,
+                BitRuisseauProtocol,
                 ProtoRequest,
                 ProtoResponse>(request, cancellationToken).ConfigureAwait(false);
         }

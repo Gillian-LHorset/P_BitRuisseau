@@ -6,7 +6,7 @@ namespace BitRuisseau.Core.Network;
 /// <summary>Traite les requêtes Protobuf reçues d'un pair.</summary>
 public sealed class MusicProtocolHandler
 {
-    public const int ChunkSize = 64 * 1024;
+    public const int ChunkSize = 256 * 1024;
 
     private readonly MusicCatalog _catalog;
     private readonly int _maxSearchResults;
