@@ -70,6 +70,35 @@ public class P2PViewModelTests : IDisposable
     }
 
     [Fact]
+    public async Task SearchAsync_AnnulationPendantRequete_NElevePasException()
+    {
+        var repository = new FolderRepository(Path.Combine(_temp.FullPath, "store"));
+        var service = new FakeP2PService { SearchException = new OperationCanceledException() };
+        var viewModel = new P2PViewModel(service, repository);
+        await viewModel.InitializeAsync();
+
+        await viewModel.SearchAsync();
+
+        Assert.False(viewModel.IsBusy);
+    }
+
+    [Fact]
+    public async Task CancelOperations_PendantRecherche_NElevePasException()
+    {
+        var repository = new FolderRepository(Path.Combine(_temp.FullPath, "store"));
+        var service = new FakeP2PService { WaitForCancellation = true };
+        var viewModel = new P2PViewModel(service, repository);
+        await viewModel.InitializeAsync();
+
+        Task search = viewModel.SearchAsync();
+        viewModel.CancelOperations();
+        await search;
+
+        Assert.True(service.StartToken.IsCancellationRequested);
+        Assert.False(viewModel.IsBusy);
+    }
+
+    [Fact]
     public void DisplayName_UtiliseLePeerIdSansNom()
     {
         var peer = new P2PPeer("peer-1", "address");
@@ -119,6 +148,8 @@ public class P2PViewModelTests : IDisposable
         public string? LastPeerAddress { get; private set; }
         public string? LastPeerQuery { get; private set; }
         public P2PMusicResult? DownloadedResult { get; private set; }
+        public Exception? SearchException { get; init; }
+        public bool WaitForCancellation { get; init; }
 
         public Task StartAsync(CancellationToken cancellationToken = default, bool enableMdns = true)
         {
@@ -134,9 +165,19 @@ public class P2PViewModelTests : IDisposable
             return Task.CompletedTask;
         }
 
-        public Task<IReadOnlyList<P2PMusicResult>> SearchWithSourceAsync(
-            string query, CancellationToken cancellationToken = default) =>
-            Task.FromResult<IReadOnlyList<P2PMusicResult>>(new[] { Result });
+        public async Task<IReadOnlyList<P2PMusicResult>> SearchWithSourceAsync(
+            string query, CancellationToken cancellationToken = default)
+        {
+            if (WaitForCancellation)
+            {
+                await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+            }
+            if (SearchException is not null)
+            {
+                throw SearchException;
+            }
+            return new[] { Result };
+        }
 
         public Task<IReadOnlyList<P2PMusicResult>> SearchPeerWithSourceAsync(
             string peerAddress, string query, CancellationToken cancellationToken = default)

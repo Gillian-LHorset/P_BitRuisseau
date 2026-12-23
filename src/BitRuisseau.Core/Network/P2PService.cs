@@ -4,6 +4,7 @@ using Multiformats.Address;
 using Nethermind.Libp2p;
 using Nethermind.Libp2p.Core;
 using Nethermind.Libp2p.Core.Discovery;
+using Nethermind.Libp2p.Core.Exceptions;
 using Nethermind.Libp2p.Protocols;
 using ProtoRequest = BitRuisseau.Core.Network.Proto.Request;
 using ProtoResponse = BitRuisseau.Core.Network.Proto.Response;
@@ -256,6 +257,11 @@ public sealed class P2PService : IAsyncDisposable, IP2PTransport, IP2PService
                 ProtoRequest,
                 ProtoResponse>(request, cancellationToken).ConfigureAwait(false);
         }
+        catch (Libp2pException exception)
+        {
+            // Le dial initial peut échouer avant l'appel au protocole.
+            throw new IOException("La communication avec le pair a été interrompue.", exception);
+        }
         finally
         {
             if (session is not null)
@@ -464,19 +470,54 @@ public sealed class P2PService : IAsyncDisposable, IP2PTransport, IP2PService
                 _localPeer.OnConnected -= OnConnected;
                 if (_mdnsStarted)
                 {
-                    await _mdns.DisposeAsync().ConfigureAwait(false);
-                    _mdnsStarted = false;
+                    try
+                    {
+                        await _mdns.DisposeAsync().ConfigureAwait(false);
+                    }
+                    catch (Exception exception) when (IsNetworkException(exception))
+                    {
+                        LastError = exception.Message;
+                    }
+                    finally
+                    {
+                        _mdnsStarted = false;
+                    }
                 }
-                await _localPeer.DisposeAsync().ConfigureAwait(false);
-                _localPeer = null;
-                _localPeerId = null;
+
+                try
+                {
+                    await _localPeer.DisposeAsync().ConfigureAwait(false);
+                }
+                catch (Exception exception) when (IsNetworkException(exception))
+                {
+                    // Une connexion déjà fermée fait partie de la libération normale.
+                    LastError = exception.Message;
+                }
+                finally
+                {
+                    _localPeer = null;
+                    _localPeerId = null;
+                }
             }
         }
         finally
         {
-            await _provider.DisposeAsync().ConfigureAwait(false);
-            _lifecycleGate.Release();
+            try
+            {
+                await _provider.DisposeAsync().ConfigureAwait(false);
+            }
+            catch (Exception exception) when (IsNetworkException(exception))
+            {
+                LastError = exception.Message;
+            }
+            finally
+            {
+                _lifecycleGate.Release();
+            }
         }
         _lifecycleGate.Dispose();
     }
+
+    private static bool IsNetworkException(Exception exception) =>
+        exception is IOException or OperationCanceledException or Libp2pException or ObjectDisposedException;
 }

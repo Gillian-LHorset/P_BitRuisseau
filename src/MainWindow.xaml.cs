@@ -135,8 +135,8 @@ namespace BitRuisseau {
         }
 
         private async Task CloseAfterP2PDisposeAsync() {
-            _p2pViewModel?.CancelOperations();
             try {
+                _p2pViewModel?.CancelOperations();
                 if (_p2pService is not null) {
                     await _p2pService.DisposeAsync();
                 }
