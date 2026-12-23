@@ -65,7 +65,6 @@
                         <DataGridTextColumn Header="Artiste" Binding="{Binding Music.Artist}" Width="180"/>
                         <DataGridTextColumn Header="Album" Binding="{Binding Music.Album}" Width="160"/>
                         <DataGridTextColumn Header="Fichier" Binding="{Binding Music.FileName}" Width="180"/>
-                        <DataGridTextColumn Header="Pair" Binding="{Binding Peer.PeerId}" Width="220"/>
                     </DataGrid.Columns>
                 </DataGrid>
             </GroupBox>
