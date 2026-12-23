@@ -13,6 +13,8 @@ public class MusicItem
 
     public string Artist { get; init; } = string.Empty;
 
+    public string Album { get; init; } = string.Empty;
+
     public string Year { get; init; } = string.Empty;
 
     /// <summary>Durée du morceau ; zéro si inconnue (fichier illisible).</summary>

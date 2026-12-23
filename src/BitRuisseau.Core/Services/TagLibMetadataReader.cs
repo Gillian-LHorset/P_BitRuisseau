@@ -21,6 +21,7 @@ public class TagLibMetadataReader : IMusicMetadataReader
             using TagLib.File file = TagLib.File.Create(filePath);
             string? title = file.Tag.Title;
             string? artist = FirstNonEmpty(file.Tag.FirstPerformer, file.Tag.FirstAlbumArtist);
+            string? album = file.Tag.Album;
             uint year = file.Tag.Year;
 
             // Absence de titre dans les tags : on retombe sur le nom du fichier,
@@ -31,6 +32,7 @@ public class TagLibMetadataReader : IMusicMetadataReader
                     ? Path.GetFileNameWithoutExtension(filePath)
                     : title,
                 Artist = artist ?? string.Empty,
+                Album = album ?? string.Empty,
                 Year = year > 0 ? year.ToString(CultureInfo.InvariantCulture) : string.Empty,
                 Duration = file.Properties?.Duration ?? TimeSpan.Zero,
                 SizeBytes = sizeBytes,
