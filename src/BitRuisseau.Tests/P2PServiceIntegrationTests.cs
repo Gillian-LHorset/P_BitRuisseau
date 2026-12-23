@@ -7,7 +7,7 @@ namespace BitRuisseau.Tests;
 public class P2PServiceIntegrationTests
 {
     [Fact]
-    public async Task SearchPeerAsync_EntreDeuxPairsLocaux_RetourneLeCatalogue()
+    public async Task SearchAndDownload_EntreDeuxPairsLocaux_Fonctionne()
     {
         if (!System.Net.Quic.QuicListener.IsSupported)
         {
@@ -16,8 +16,8 @@ public class P2PServiceIntegrationTests
 
         using var serverFiles = new TempDirectory();
         using var clientFiles = new TempDirectory();
-        TestAudioFactory.CreateMp3(
-            serverFiles.FullPath, "da-funk.mp3", title: "Da Funk", artist: "Daft Punk");
+        string serverMusicPath = TestAudioFactory.CreateMp3(
+            serverFiles.FullPath, "da-funk.mp3", title: "Da Funk", artist: "Daft Punk", frames: 500);
         var serverCatalog = new MusicCatalog(new MusicLibrary(new TagLibMetadataReader()));
         var clientCatalog = new MusicCatalog(new MusicLibrary(new TagLibMetadataReader()));
         await serverCatalog.RefreshAsync(new[] { serverFiles.FullPath });
@@ -33,10 +33,15 @@ public class P2PServiceIntegrationTests
         string address = server.ListenAddresses.First(item => item.Contains("/p2p/", StringComparison.Ordinal))
             .Replace("/ip4/0.0.0.0/", "/ip4/127.0.0.1/", StringComparison.Ordinal);
 
-        IReadOnlyList<SharedMusic> results = await client.SearchPeerAsync(
+        IReadOnlyList<P2PMusicResult> results = await client.SearchPeerWithSourceAsync(
             address, "Daft", timeout.Token);
+        P2PMusicResult result = Assert.Single(results);
+        string downloadDirectory = clientFiles.CreateSubDirectory("downloads");
+        string downloadedPath = await client.DownloadAsync(result, downloadDirectory, timeout.Token);
 
-        SharedMusic result = Assert.Single(results);
-        Assert.Equal("Da Funk", result.Title);
+        Assert.Equal("Da Funk", result.Music.Title);
+        Assert.Equal(
+            await File.ReadAllBytesAsync(serverMusicPath),
+            await File.ReadAllBytesAsync(downloadedPath));
     }
 }

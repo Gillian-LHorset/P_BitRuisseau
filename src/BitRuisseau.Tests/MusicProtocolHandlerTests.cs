@@ -32,6 +32,32 @@ public class MusicProtocolHandlerTests : IDisposable
     }
 
     [Fact]
+    public async Task HandleAsync_MusicRequest_RetourneUnChunkDuFichier()
+    {
+        string path = TestAudioFactory.CreateMp3(
+            _temp.FullPath, "chunk.mp3", title: "Chunk", frames: 500);
+        var catalog = new MusicCatalog(new MusicLibrary(new TagLibMetadataReader()));
+        await catalog.RefreshAsync(new[] { _temp.FullPath });
+        MusicCatalogEntry entry = Assert.Single(catalog.Entries);
+        var handler = new MusicProtocolHandler(catalog);
+        var request = new Request
+        {
+            MusicRequest = new MusicRequest
+            {
+                Song = MusicProtoMapper.ToProto(entry.Music),
+                ChunkIndex = 0
+            }
+        };
+
+        Response response = await handler.HandleAsync(request);
+
+        Assert.NotNull(response.MusicResponse);
+        Assert.Equal(entry.Music.FileName, response.MusicResponse.FileName);
+        Assert.True(response.MusicResponse.Data.Length > 0);
+        Assert.Equal(Path.GetFileName(path), response.MusicResponse.FileName);
+    }
+
+    [Fact]
     public async Task HandleAsync_RequeteVide_RetourneUneReponseVide()
     {
         var catalog = new MusicCatalog(new MusicLibrary(new TagLibMetadataReader()));

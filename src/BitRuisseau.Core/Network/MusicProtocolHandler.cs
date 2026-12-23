@@ -1,10 +1,13 @@
 using BitRuisseau.Core.Network.Proto;
+using Google.Protobuf;
 
 namespace BitRuisseau.Core.Network;
 
 /// <summary>Traite les requêtes Protobuf reçues d'un pair.</summary>
 public sealed class MusicProtocolHandler
 {
+    public const int ChunkSize = 64 * 1024;
+
     private readonly MusicCatalog _catalog;
     private readonly int _maxSearchResults;
 
@@ -18,7 +21,7 @@ public sealed class MusicProtocolHandler
         _maxSearchResults = maxSearchResults;
     }
 
-    public Task<Response> HandleAsync(Request request, CancellationToken cancellationToken = default)
+    public async Task<Response> HandleAsync(Request request, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);
         cancellationToken.ThrowIfCancellationRequested();
@@ -31,10 +34,60 @@ public sealed class MusicProtocolHandler
             };
             response.SearchResponse.Songs.AddRange(
                 _catalog.Search(search.Query, _maxSearchResults).Select(MusicProtoMapper.ToProto));
-            return Task.FromResult(response);
+            return response;
         }
 
-        // Le transfert de musique est ajouté dans l'étape suivante.
-        return Task.FromResult(new Response());
+        if (request.MusicRequest is { } musicRequest)
+        {
+            return await HandleMusicAsync(musicRequest, cancellationToken).ConfigureAwait(false);
+        }
+
+        return new Response();
+    }
+
+    private async Task<Response> HandleMusicAsync(MusicRequest request, CancellationToken cancellationToken)
+    {
+        if (request.Song is not { } song)
+        {
+            return new Response();
+        }
+
+        MusicCatalogEntry? entry = _catalog.FindByHash(song.Hash);
+        if (entry is null)
+        {
+            return new Response();
+        }
+
+        long offset = (long)request.ChunkIndex * ChunkSize;
+        await using var stream = new FileStream(
+            entry.FilePath, FileMode.Open, FileAccess.Read, FileShare.Read, 81920, useAsync: true);
+        long length = stream.Length;
+        if ((length == 0 && request.ChunkIndex != 0) || (length > 0 && offset >= length))
+        {
+            return new Response();
+        }
+
+        stream.Seek(offset, SeekOrigin.Begin);
+        byte[] buffer = new byte[ChunkSize];
+        int read = 0;
+        while (read < buffer.Length)
+        {
+            int count = await stream.ReadAsync(buffer.AsMemory(read), cancellationToken).ConfigureAwait(false);
+            if (count == 0)
+            {
+                break;
+            }
+            read += count;
+        }
+
+        return new Response
+        {
+            MusicResponse = new MusicResponse
+            {
+                FileName = entry.Music.FileName,
+                Data = ByteString.CopyFrom(buffer, 0, read),
+                IsLast = stream.Position >= length
+            }
+        };
     }
 }

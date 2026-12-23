@@ -13,9 +13,9 @@ namespace BitRuisseau.Core.Network;
 
 /// <summary>
 /// Service libp2p local : écoute QUIC, découvre les pairs en mDNS et
-/// expose la recherche de musiques entre pairs.
+/// expose la recherche et le téléchargement de musiques entre pairs.
 /// </summary>
-public sealed class P2PService : IAsyncDisposable
+public sealed class P2PService : IAsyncDisposable, IP2PTransport
 {
     public const string ProtocolId = "/bitruisseau/music/1.0.0";
     public const string ListenAddress = "/ip4/0.0.0.0/udp/0/quic-v1";
@@ -23,6 +23,7 @@ public sealed class P2PService : IAsyncDisposable
 
     private readonly MusicCatalog _catalog;
     private readonly MusicProtocolHandler _handler;
+    private readonly MusicDownloadManager _downloadManager;
     private readonly string _identityFilePath;
     private readonly ServiceProvider _provider;
     private readonly IPeerFactory _peerFactory;
@@ -50,6 +51,7 @@ public sealed class P2PService : IAsyncDisposable
         _peerFactory = _provider.GetRequiredService<IPeerFactory>();
         _peerStore = _provider.GetRequiredService<IPeerStore>();
         _mdns = _provider.GetRequiredService<MDnsDiscoveryProtocol>();
+        _downloadManager = new MusicDownloadManager(this);
     }
 
     public event EventHandler? PeersChanged;
@@ -65,7 +67,7 @@ public sealed class P2PService : IAsyncDisposable
 
     public string? LastError { get; private set; }
 
-    /// <summary>Démarre l'écoute QUIC puis la découverte mDNS.</summary>
+    /// <summary>Démarre l'écoute QUIC puis, si demandée, la découverte mDNS.</summary>
     public async Task StartAsync(CancellationToken cancellationToken = default, bool enableMdns = true)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
@@ -112,20 +114,30 @@ public sealed class P2PService : IAsyncDisposable
     public async Task<IReadOnlyList<SharedMusic>> SearchAsync(
         string query, CancellationToken cancellationToken = default)
     {
+        IReadOnlyList<P2PMusicResult> results = await SearchWithSourceAsync(query, cancellationToken)
+            .ConfigureAwait(false);
+        return results.Select(result => result.Music).ToArray();
+    }
+
+    /// <summary>Recherche en conservant le pair source de chaque résultat.</summary>
+    public async Task<IReadOnlyList<P2PMusicResult>> SearchWithSourceAsync(
+        string query, CancellationToken cancellationToken = default)
+    {
         GetLocalPeer();
         LastError = null;
         P2PPeer[] peers = Peers.ToArray();
         if (peers.Length == 0)
         {
-            return Array.Empty<SharedMusic>();
+            return Array.Empty<P2PMusicResult>();
         }
 
-        var results = new List<SharedMusic>();
+        var results = new List<P2PMusicResult>();
         foreach (P2PPeer peer in peers)
         {
             try
             {
-                results.AddRange(await SearchPeerAsync(peer.Address, query, cancellationToken).ConfigureAwait(false));
+                results.AddRange(await SearchPeerWithSourceAsync(
+                    peer.Address, query, cancellationToken).ConfigureAwait(false));
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
@@ -139,7 +151,7 @@ public sealed class P2PService : IAsyncDisposable
         }
 
         return results
-            .GroupBy(music => music.Hash, StringComparer.OrdinalIgnoreCase)
+            .GroupBy(result => result.Music.Hash, StringComparer.OrdinalIgnoreCase)
             .Select(group => group.First())
             .ToArray();
     }
@@ -148,24 +160,45 @@ public sealed class P2PService : IAsyncDisposable
     public async Task<IReadOnlyList<SharedMusic>> SearchPeerAsync(
         string peerAddress, string query, CancellationToken cancellationToken = default)
     {
-        ILocalPeer localPeer = GetLocalPeer();
+        IReadOnlyList<P2PMusicResult> results = await SearchPeerWithSourceAsync(
+            peerAddress, query, cancellationToken).ConfigureAwait(false);
+        return results.Select(result => result.Music).ToArray();
+    }
+
+    /// <summary>Recherche en conservant l'identité et l'adresse du pair source.</summary>
+    public async Task<IReadOnlyList<P2PMusicResult>> SearchPeerWithSourceAsync(
+        string peerAddress, string query, CancellationToken cancellationToken = default)
+    {
         Multiaddress address = Multiaddress.Decode(peerAddress);
+        string? peerId = address.GetPeerId()?.ToString() ??
+            throw new ArgumentException("L'adresse du pair doit contenir son PeerId.", nameof(peerAddress));
+        var request = new ProtoRequest
+        {
+            SearchRequest = new ProtoSearchRequest { Query = query ?? string.Empty }
+        };
+        ProtoResponse response = await SendAsync(peerAddress, request, cancellationToken).ConfigureAwait(false);
+        var peer = new P2PPeer(peerId, peerAddress);
+
+        return response.SearchResponse?.Songs
+            .Select(song => new P2PMusicResult(MusicProtoMapper.ToSharedMusic(song), peer))
+            .ToArray() ?? Array.Empty<P2PMusicResult>();
+    }
+
+    /// <summary>Envoie une requête Protobuf à un pair.</summary>
+    public async Task<ProtoResponse> SendAsync(
+        string peerAddress, ProtoRequest request, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ILocalPeer localPeer = GetLocalPeer();
         ISession? session = null;
         try
         {
-            session = await localPeer.DialAsync(address, cancellationToken).ConfigureAwait(false);
-            var request = new ProtoRequest
-            {
-                SearchRequest = new ProtoSearchRequest { Query = query ?? string.Empty }
-            };
-            ProtoResponse response = await session.DialAsync<
+            session = await localPeer.DialAsync(
+                Multiaddress.Decode(peerAddress), cancellationToken).ConfigureAwait(false);
+            return await session.DialAsync<
                 RequestResponseProtocol<ProtoRequest, ProtoResponse>,
                 ProtoRequest,
                 ProtoResponse>(request, cancellationToken).ConfigureAwait(false);
-
-            return response.SearchResponse?.Songs
-                .Select(MusicProtoMapper.ToSharedMusic)
-                .ToArray() ?? Array.Empty<SharedMusic>();
         }
         finally
         {
@@ -176,8 +209,25 @@ public sealed class P2PService : IAsyncDisposable
         }
     }
 
+    public Task<string> DownloadAsync(
+        P2PMusicResult result,
+        string destinationDirectory,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(result);
+        return _downloadManager.DownloadAsync(
+            result.Peer.Address, result.Music, destinationDirectory, cancellationToken);
+    }
+
+    public Task<string> DownloadAsync(
+        string peerAddress,
+        SharedMusic music,
+        string destinationDirectory,
+        CancellationToken cancellationToken = default) =>
+        _downloadManager.DownloadAsync(peerAddress, music, destinationDirectory, cancellationToken);
+
     private ILocalPeer GetLocalPeer() => _localPeer ??
-        throw new InvalidOperationException("Le service P2P doit être démarré avant une recherche.");
+        throw new InvalidOperationException("Le service P2P doit être démarré avant une opération réseau.");
 
     private async Task<Identity> LoadIdentityAsync(CancellationToken cancellationToken)
     {
