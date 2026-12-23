@@ -4,6 +4,7 @@ using BitRuisseau.Core.Network.Proto;
 using BitRuisseau.Core.Services;
 using Google.Protobuf;
 using Nethermind.Libp2p.Core;
+using Nethermind.Libp2p.Core.Exceptions;
 using Xunit;
 
 namespace BitRuisseau.Tests;
@@ -75,6 +76,52 @@ public class BitRuisseauProtocolTests : IDisposable
     }
 
     [Fact]
+    public async Task ListenAsync_CanalFermePendantLecture_EstIgnore()
+    {
+        var channel = new FakeChannel { ReadException = new ChannelClosedException() };
+
+        await CreateProtocol().ListenAsync(channel, null!);
+
+        Assert.False(channel.Closed);
+    }
+
+    [Fact]
+    public async Task ListenAsync_CanalFermePendantEcriture_EstIgnore()
+    {
+        byte[] requestBytes = new Request
+        {
+            SearchRequest = new SearchRequest { Query = "daft" }
+        }.ToByteArray();
+        var channel = new FakeChannel(ReadResult.Ok(requestBytes), ReadResult.Ended)
+        {
+            WriteException = new ChannelClosedException()
+        };
+
+        await CreateProtocol().ListenAsync(channel, null!);
+
+        Assert.False(channel.Closed);
+    }
+
+    [Fact]
+    public async Task ListenAsync_AnnulationPendantTraitement_EstIgnoree()
+    {
+        using var cancellation = new CancellationTokenSource();
+        byte[] requestBytes = new Request
+        {
+            SearchRequest = new SearchRequest { Query = "daft" }
+        }.ToByteArray();
+        var channel = new FakeChannel(ReadResult.Ok(requestBytes), ReadResult.Ended)
+        {
+            Cancellation = cancellation,
+            AfterEnd = () => cancellation.Cancel()
+        };
+
+        await CreateProtocol().ListenAsync(channel, null!);
+
+        Assert.False(channel.Closed);
+    }
+
+    [Fact]
     public async Task ListenAsync_RequeteTroncee_EstIgnoree()
     {
         BitRuisseauProtocol protocol = CreateProtocol();
@@ -89,6 +136,26 @@ public class BitRuisseauProtocolTests : IDisposable
         await protocol.ListenAsync(channel, null!);
 
         Assert.False(channel.Closed);
+    }
+
+    [Fact]
+    public async Task DialAsync_CanalFerme_LeveIOException()
+    {
+        var channel = new FakeChannel { WriteException = new ChannelClosedException() };
+
+        await Assert.ThrowsAsync<IOException>(() =>
+            CreateProtocol().DialAsync(channel, null!, new Request()));
+    }
+
+    [Fact]
+    public async Task DialAsync_Annulation_PropageOperationCanceledException()
+    {
+        using var cancellation = new CancellationTokenSource();
+        cancellation.Cancel();
+        var channel = new FakeChannel { Cancellation = cancellation };
+
+        await Assert.ThrowsAsync<OperationCanceledException>(() =>
+            CreateProtocol().DialAsync(channel, null!, new Request()));
     }
 
     [Fact]
@@ -154,23 +221,40 @@ public class BitRuisseauProtocolTests : IDisposable
         public List<byte> Written { get; } = new();
         public bool EofWritten { get; private set; }
         public bool Closed { get; private set; }
-        public CancellationToken CancellationToken => CancellationToken.None;
+        public Exception? ReadException { get; init; }
+        public Exception? WriteException { get; init; }
+        public CancellationTokenSource? Cancellation { get; init; }
+        public Action? AfterEnd { get; init; }
+        public CancellationToken CancellationToken => Cancellation?.Token ?? CancellationToken.None;
 
         public ValueTask<ReadResult> ReadAsync(
             int length, ReadBlockingMode blockingMode = ReadBlockingMode.WaitAll,
             CancellationToken token = default)
         {
             token.ThrowIfCancellationRequested();
+            if (ReadException is not null)
+            {
+                throw ReadException;
+            }
             if (_reads.Count == 0)
             {
                 throw new InvalidOperationException("Aucun résultat de lecture configuré.");
             }
-            return ValueTask.FromResult(_reads.Dequeue());
+            ReadResult result = _reads.Dequeue();
+            if (result.Result == IOResult.Ended)
+            {
+                AfterEnd?.Invoke();
+            }
+            return ValueTask.FromResult(result);
         }
 
         public ValueTask<IOResult> WriteAsync(
             ReadOnlyMemory<byte> bytes, CancellationToken token = default)
         {
+            if (WriteException is not null)
+            {
+                throw WriteException;
+            }
             Written.AddRange(bytes.ToArray());
             return ValueTask.FromResult(IOResult.Ok);
         }

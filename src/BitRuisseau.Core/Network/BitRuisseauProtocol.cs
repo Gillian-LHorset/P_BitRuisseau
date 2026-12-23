@@ -1,5 +1,6 @@
 using Google.Protobuf;
 using Nethermind.Libp2p.Core;
+using Nethermind.Libp2p.Core.Exceptions;
 using ProtoRequest = BitRuisseau.Core.Network.Proto.Request;
 using ProtoResponse = BitRuisseau.Core.Network.Proto.Response;
 
@@ -26,36 +27,26 @@ public sealed class BitRuisseauProtocol : ISessionProtocol<ProtoRequest, ProtoRe
 
     public async Task ListenAsync(IChannel downChannel, ISessionContext context)
     {
-        CancellationToken token = GetToken(downChannel, context);
-        ProtoRequest request;
         try
         {
+            CancellationToken token = GetToken(downChannel, context);
             byte[] requestBytes = await ReadToEndAsync(downChannel, MaxRequestBytes, token).ConfigureAwait(false);
-            request = ProtoRequest.Parser.ParseFrom(requestBytes);
-        }
-        catch (Exception exception) when (exception is IOException or OperationCanceledException)
-        {
-            // Le flux est incomplet, la requête est invalide ou le pair s'est
-            // déconnecté : ne pas laisser l'exception remonter sur le thread réseau.
-            return;
-        }
+            ProtoRequest request = ProtoRequest.Parser.ParseFrom(requestBytes);
+            ProtoResponse response = await _handler.HandleAsync(request, token).ConfigureAwait(false);
+            byte[] responseBytes = response.ToByteArray();
+            if (responseBytes.Length > MaxResponseBytes)
+            {
+                throw new InvalidDataException("La réponse Protobuf dépasse 10 Mio.");
+            }
 
-        ProtoResponse response = await _handler.HandleAsync(request, token).ConfigureAwait(false);
-        byte[] responseBytes = response.ToByteArray();
-        if (responseBytes.Length > MaxResponseBytes)
-        {
-            throw new InvalidDataException("La réponse Protobuf dépasse 10 Mio.");
-        }
-
-        try
-        {
             await WriteAsync(downChannel, responseBytes, token).ConfigureAwait(false);
             await WriteEofAsync(downChannel, token).ConfigureAwait(false);
             await downChannel.CloseAsync().ConfigureAwait(false);
         }
-        catch (Exception exception) when (exception is IOException or OperationCanceledException)
+        catch (Exception exception) when (IsNetworkException(exception))
         {
-            // Le pair s'est déconnecté pendant l'envoi de la réponse.
+            // Une déconnexion, une annulation ou un flux invalide ne doit jamais
+            // remonter sur le thread réseau de libp2p.
         }
     }
 
@@ -70,11 +61,21 @@ public sealed class BitRuisseauProtocol : ISessionProtocol<ProtoRequest, ProtoRe
             throw new InvalidDataException("La requête Protobuf dépasse 1 Mio.");
         }
 
-        await WriteAsync(downChannel, requestBytes, token).ConfigureAwait(false);
-        await WriteEofAsync(downChannel, token).ConfigureAwait(false);
-        byte[] responseBytes = await ReadToEndAsync(downChannel, MaxResponseBytes, token).ConfigureAwait(false);
-        return ProtoResponse.Parser.ParseFrom(responseBytes);
+        try
+        {
+            await WriteAsync(downChannel, requestBytes, token).ConfigureAwait(false);
+            await WriteEofAsync(downChannel, token).ConfigureAwait(false);
+            byte[] responseBytes = await ReadToEndAsync(downChannel, MaxResponseBytes, token).ConfigureAwait(false);
+            return ProtoResponse.Parser.ParseFrom(responseBytes);
+        }
+        catch (Libp2pException exception)
+        {
+            throw new IOException("La communication avec le pair a été interrompue.", exception);
+        }
     }
+
+    private static bool IsNetworkException(Exception exception) =>
+        exception is IOException or OperationCanceledException or Libp2pException or InvalidDataException;
 
     private static CancellationToken GetToken(IChannel channel, ISessionContext? context) =>
         context?.UpgradeOptions?.CancellationToken ?? channel.CancellationToken;
