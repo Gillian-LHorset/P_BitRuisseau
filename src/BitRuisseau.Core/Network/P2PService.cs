@@ -70,8 +70,15 @@ public sealed class P2PService : IAsyncDisposable, IP2PTransport, IP2PService
                 }
             }
             return _peers.Values
+                .GroupBy(peer => peer.PeerId, StringComparer.Ordinal)
+                .Select(group => group
+                    .OrderByDescending(peer => peer.IsReachable)
+                    .ThenByDescending(peer => peer.Address.Contains("/quic-v1/", StringComparison.Ordinal))
+                    .ThenByDescending(peer => !string.IsNullOrWhiteSpace(peer.Name))
+                    .ThenByDescending(peer => peer.LastSeen)
+                    .ThenBy(peer => peer.Address, StringComparer.Ordinal)
+                    .First())
                 .OrderBy(peer => peer.PeerId, StringComparer.Ordinal)
-                .ThenBy(peer => peer.Address, StringComparer.Ordinal)
                 .ToArray();
         }
     }
@@ -203,7 +210,7 @@ public sealed class P2PService : IAsyncDisposable, IP2PTransport, IP2PService
             SearchRequest = new ProtoSearchRequest { Query = query ?? string.Empty }
         };
         ProtoResponse response = await SendAsync(peerAddress, request, cancellationToken).ConfigureAwait(false);
-        AddPeer(peerId, peerAddress, response.SearchResponse?.Name);
+        AddPeer(peerId, peerAddress, response.SearchResponse?.Name, isReachable: true);
         P2PPeer peer = _peers[peerAddress];
         PeersChanged?.Invoke(this, EventArgs.Empty);
 
@@ -320,13 +327,15 @@ public sealed class P2PService : IAsyncDisposable, IP2PTransport, IP2PService
         PeersChanged?.Invoke(this, EventArgs.Empty);
     }
 
-    private void AddPeer(string peerId, string address, string? name = null)
+    private void AddPeer(
+        string peerId, string address, string? name = null, bool isReachable = false)
     {
         if (_peers.TryGetValue(address, out P2PPeer? existing))
         {
             _peers[address] = existing with
             {
                 Name = string.IsNullOrWhiteSpace(name) ? existing.Name : name,
+                IsReachable = existing.IsReachable || isReachable,
                 LastSeen = DateTimeOffset.UtcNow
             };
             return;
@@ -334,7 +343,8 @@ public sealed class P2PService : IAsyncDisposable, IP2PTransport, IP2PService
 
         _peers[address] = new P2PPeer(peerId, address)
         {
-            Name = string.IsNullOrWhiteSpace(name) ? string.Empty : name
+            Name = string.IsNullOrWhiteSpace(name) ? string.Empty : name,
+            IsReachable = isReachable
         };
     }
 

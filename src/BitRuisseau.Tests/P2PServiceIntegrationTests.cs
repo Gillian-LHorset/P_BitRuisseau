@@ -38,7 +38,11 @@ public class P2PServiceIntegrationTests
         P2PMusicResult result = Assert.Single(results);
         Assert.Equal("Serveur", result.Peer.Name);
         string serverPeerId = address.Split('/').Last();
-        Assert.Contains(client.Peers, peer => peer.PeerId == serverPeerId && peer.Name == "Serveur");
+        P2PPeer[] matchingPeers = client.Peers.Where(peer => peer.PeerId == serverPeerId).ToArray();
+        P2PPeer serverPeer = Assert.Single(matchingPeers);
+        Assert.Equal(address, serverPeer.Address);
+        Assert.True(serverPeer.IsReachable);
+        Assert.Equal("Serveur", serverPeer.Name);
         string downloadDirectory = clientFiles.CreateSubDirectory("downloads");
         string downloadedPath = await client.DownloadAsync(result, downloadDirectory, timeout.Token);
 

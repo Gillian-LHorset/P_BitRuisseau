@@ -170,7 +170,7 @@ public sealed class P2PViewModel : ViewModelBase
 
     public void RefreshPeers()
     {
-        string? selectedAddress = SelectedPeer?.Address;
+        string? selectedPeerId = SelectedPeer?.PeerId;
         _suppressPeerSelection = true;
         try
         {
@@ -180,11 +180,12 @@ public sealed class P2PViewModel : ViewModelBase
                 Peers.Add(peer);
             }
 
-            if (selectedAddress is not null)
+            if (selectedPeerId is not null)
             {
                 // Conserver la sélection si le pair est toujours présent, sans
-                // relancer inutilement le chargement de son catalogue.
-                SelectedPeer = Peers.FirstOrDefault(peer => peer.Address == selectedAddress);
+                // relancer inutilement le chargement de son catalogue, même si
+                // son adresse préférée a changé.
+                SelectedPeer = Peers.FirstOrDefault(peer => peer.PeerId == selectedPeerId);
             }
         }
         finally
@@ -193,7 +194,7 @@ public sealed class P2PViewModel : ViewModelBase
         }
 
         OnPropertyChanged(nameof(PeerCount));
-        if (selectedAddress is not null && SelectedPeer is null)
+        if (selectedPeerId is not null && SelectedPeer is null)
         {
             SetResults(Array.Empty<P2PMusicResult>());
             StatusText = "Le pair sélectionné n'est plus connecté.";
