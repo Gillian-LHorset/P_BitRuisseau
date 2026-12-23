@@ -64,12 +64,13 @@ public sealed class P2PService : IAsyncDisposable, IP2PTransport, IP2PService
             DateTimeOffset now = DateTimeOffset.UtcNow;
             foreach (KeyValuePair<string, P2PPeer> pair in _peers)
             {
-                if (now - pair.Value.LastSeen > PeerExpiration)
+                if (now - pair.Value.LastSeen > PeerExpiration || IsKnownUnsupported(pair.Value.PeerId))
                 {
                     _peers.TryRemove(pair.Key, out _);
                 }
             }
             return _peers.Values
+                .Where(peer => !IsKnownUnsupported(peer.PeerId))
                 .GroupBy(peer => peer.PeerId, StringComparer.Ordinal)
                 .Select(group => group
                     .OrderByDescending(peer => peer.IsReachable)
@@ -170,11 +171,9 @@ public sealed class P2PService : IAsyncDisposable, IP2PTransport, IP2PService
     private async Task<IReadOnlyList<P2PMusicResult>> SearchPeerSafelyAsync(
         P2PPeer peer, string query, CancellationToken cancellationToken)
     {
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        timeout.CancelAfter(SearchTimeout);
         try
         {
-            return await SearchPeerWithSourceAsync(peer.Address, query, timeout.Token).ConfigureAwait(false);
+            return await SearchPeerWithSourceAsync(peer.Address, query, cancellationToken).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -209,14 +208,36 @@ public sealed class P2PService : IAsyncDisposable, IP2PTransport, IP2PService
         {
             SearchRequest = new ProtoSearchRequest { Query = query ?? string.Empty }
         };
-        ProtoResponse response = await SendAsync(peerAddress, request, cancellationToken).ConfigureAwait(false);
-        AddPeer(peerId, peerAddress, response.SearchResponse?.Name, isReachable: true);
-        P2PPeer peer = _peers[peerAddress];
-        PeersChanged?.Invoke(this, EventArgs.Empty);
 
-        return response.SearchResponse?.Songs
-            .Select(song => new P2PMusicResult(MusicProtoMapper.ToSharedMusic(song), peer))
-            .ToArray() ?? Array.Empty<P2PMusicResult>();
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(SearchTimeout);
+        try
+        {
+            ProtoResponse response = await SendAsync(peerAddress, request, timeout.Token).ConfigureAwait(false);
+            if (response.SearchResponse is not { } searchResponse)
+            {
+                throw new InvalidDataException("Le pair n'a pas répondu au protocole BitRuisseau.");
+            }
+
+            AddPeer(peerId, peerAddress, searchResponse.Name, isReachable: true);
+            P2PPeer peer = _peers[peerAddress];
+            PeersChanged?.Invoke(this, EventArgs.Empty);
+
+            return searchResponse.Songs
+                .Select(song => new P2PMusicResult(MusicProtoMapper.ToSharedMusic(song), peer))
+                .ToArray();
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            // Annulation volontaire : ne pas supprimer un pair encore valide.
+            throw;
+        }
+        catch (Exception exception)
+        {
+            LastError = exception.Message;
+            RemovePeer(peerId, peerAddress);
+            throw;
+        }
     }
 
     /// <summary>Envoie une requête Protobuf à un pair.</summary>
@@ -252,22 +273,49 @@ public sealed class P2PService : IAsyncDisposable, IP2PTransport, IP2PService
         }
     }
 
-    public Task<string> DownloadAsync(
+    public async Task<string> DownloadAsync(
         P2PMusicResult result,
         string destinationDirectory,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(result);
-        return _downloadManager.DownloadAsync(
-            result.Peer.Address, result.Music, destinationDirectory, cancellationToken);
+        try
+        {
+            return await _downloadManager.DownloadAsync(
+                result.Peer.Address, result.Music, destinationDirectory, cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch
+        {
+            RemovePeer(result.Peer);
+            throw;
+        }
     }
 
-    public Task<string> DownloadAsync(
+    public async Task<string> DownloadAsync(
         string peerAddress,
         SharedMusic music,
         string destinationDirectory,
-        CancellationToken cancellationToken = default) =>
-        _downloadManager.DownloadAsync(peerAddress, music, destinationDirectory, cancellationToken);
+        CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            return await _downloadManager.DownloadAsync(
+                peerAddress, music, destinationDirectory, cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch
+        {
+            RemovePeer(peerAddress);
+            throw;
+        }
+    }
 
     private ILocalPeer GetLocalPeer() => _localPeer ??
         throw new InvalidOperationException("Le service P2P doit être démarré avant une opération réseau.");
@@ -301,7 +349,7 @@ public sealed class P2PService : IAsyncDisposable, IP2PTransport, IP2PService
         foreach (Multiaddress address in addresses)
         {
             string? peerId = address.GetPeerId()?.ToString();
-            if (peerId is null || peerId == _localPeerId)
+            if (peerId is null || peerId == _localPeerId || IsKnownUnsupported(peerId))
             {
                 continue;
             }
@@ -314,7 +362,7 @@ public sealed class P2PService : IAsyncDisposable, IP2PTransport, IP2PService
     private void OnConnected(ISession session)
     {
         string peerId = session.RemotePeerId.ToString();
-        if (peerId == _localPeerId)
+        if (peerId == _localPeerId || IsKnownUnsupported(session.RemotePeerId))
         {
             return;
         }
@@ -325,6 +373,31 @@ public sealed class P2PService : IAsyncDisposable, IP2PTransport, IP2PService
             : remoteAddress.ToString();
         AddPeer(peerId, address);
         PeersChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    private bool IsKnownUnsupported(string peerId)
+    {
+        try
+        {
+            return IsKnownUnsupported(new PeerId(peerId));
+        }
+        catch (Exception)
+        {
+            // Une identité inconnue sera validée par une requête au protocole.
+            return false;
+        }
+    }
+
+    private bool IsKnownUnsupported(PeerId peerId)
+    {
+        if (!_peerStore.TryGetPeerInfo(peerId, out PeerMetadata? metadata) || metadata is null)
+        {
+            return false;
+        }
+
+        IReadOnlyList<string>? protocols = metadata.SupportedProtocols;
+        return protocols is { Count: > 0 } &&
+            !protocols.Contains(ProtocolId, StringComparer.Ordinal);
     }
 
     private void AddPeer(
@@ -348,9 +421,22 @@ public sealed class P2PService : IAsyncDisposable, IP2PTransport, IP2PService
         };
     }
 
-    private void RemovePeer(P2PPeer peer)
+    private void RemovePeer(P2PPeer peer) => RemovePeer(peer.PeerId, peer.Address);
+
+    private void RemovePeer(string peerId, string address)
     {
-        if (_peers.TryRemove(peer.Address, out _))
+        if (!_peers.TryGetValue(address, out P2PPeer? peer) ||
+            !string.Equals(peer.PeerId, peerId, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        RemovePeer(address);
+    }
+
+    private void RemovePeer(string address)
+    {
+        if (_peers.TryRemove(address, out _))
         {
             PeersChanged?.Invoke(this, EventArgs.Empty);
         }

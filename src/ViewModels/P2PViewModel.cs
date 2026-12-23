@@ -239,10 +239,8 @@ public sealed class P2PViewModel : ViewModelBase
 
         try
         {
-            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
-            timeout.CancelAfter(P2PService.SearchTimeout);
             await _p2pService.SearchPeerWithSourceAsync(
-                peer.Address, string.Empty, timeout.Token).ConfigureAwait(true);
+                peer.Address, string.Empty, _lifetime.Token).ConfigureAwait(true);
         }
         catch (Exception)
         {
