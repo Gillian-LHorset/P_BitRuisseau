@@ -64,6 +64,17 @@ public class BitRuisseauProtocolTests : IDisposable
     }
 
     [Fact]
+    public async Task ListenAsync_CanalAborte_EstIgnore()
+    {
+        BitRuisseauProtocol protocol = CreateProtocol();
+        var channel = new FakeChannel(ReadResult.Aborted);
+
+        await protocol.ListenAsync(channel, null!);
+
+        Assert.False(channel.Closed);
+    }
+
+    [Fact]
     public async Task DialAsync_RequeteSuperieureA1Mio_EstRefusee()
     {
         var request = new Request

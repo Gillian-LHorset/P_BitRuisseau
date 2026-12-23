@@ -27,7 +27,18 @@ public sealed class BitRuisseauProtocol : ISessionProtocol<ProtoRequest, ProtoRe
     public async Task ListenAsync(IChannel downChannel, ISessionContext context)
     {
         CancellationToken token = GetToken(downChannel, context);
-        byte[] requestBytes = await ReadToEndAsync(downChannel, MaxRequestBytes, token).ConfigureAwait(false);
+        byte[] requestBytes;
+        try
+        {
+            requestBytes = await ReadToEndAsync(downChannel, MaxRequestBytes, token).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (exception is IOException or OperationCanceledException)
+        {
+            // Le pair a réinitialisé ou annulé la lecture : sa déconnexion ne
+            // doit pas laisser une exception non gérée sur le thread réseau.
+            return;
+        }
+
         ProtoRequest request = ProtoRequest.Parser.ParseFrom(requestBytes);
         ProtoResponse response = await _handler.HandleAsync(request, token).ConfigureAwait(false);
         byte[] responseBytes = response.ToByteArray();
@@ -36,9 +47,16 @@ public sealed class BitRuisseauProtocol : ISessionProtocol<ProtoRequest, ProtoRe
             throw new InvalidDataException("La réponse Protobuf dépasse 10 Mio.");
         }
 
-        await WriteAsync(downChannel, responseBytes, token).ConfigureAwait(false);
-        await WriteEofAsync(downChannel, token).ConfigureAwait(false);
-        await downChannel.CloseAsync().ConfigureAwait(false);
+        try
+        {
+            await WriteAsync(downChannel, responseBytes, token).ConfigureAwait(false);
+            await WriteEofAsync(downChannel, token).ConfigureAwait(false);
+            await downChannel.CloseAsync().ConfigureAwait(false);
+        }
+        catch (Exception exception) when (exception is IOException or OperationCanceledException)
+        {
+            // Le pair s'est déconnecté pendant l'envoi de la réponse.
+        }
     }
 
     public async Task<ProtoResponse> DialAsync(
