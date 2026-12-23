@@ -5,11 +5,29 @@ namespace BitRuisseau.Core.Network;
 /// <summary>Télécharge une musique par chunks et vérifie son intégrité.</summary>
 public sealed class MusicDownloadManager
 {
-    private readonly IP2PTransport _transport;
+    public const long DefaultMaxFileSizeBytes = 2L * 1024 * 1024 * 1024;
+    public static readonly TimeSpan DefaultDownloadTimeout = TimeSpan.FromMinutes(10);
 
-    public MusicDownloadManager(IP2PTransport transport)
+    private readonly IP2PTransport _transport;
+    private readonly long _maxFileSizeBytes;
+    private readonly TimeSpan _downloadTimeout;
+
+    public MusicDownloadManager(
+        IP2PTransport transport,
+        long maxFileSizeBytes = DefaultMaxFileSizeBytes,
+        TimeSpan? downloadTimeout = null)
     {
         _transport = transport ?? throw new ArgumentNullException(nameof(transport));
+        if (maxFileSizeBytes <= 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(maxFileSizeBytes));
+        }
+        _maxFileSizeBytes = maxFileSizeBytes;
+        _downloadTimeout = downloadTimeout ?? DefaultDownloadTimeout;
+        if (_downloadTimeout <= TimeSpan.Zero)
+        {
+            throw new ArgumentOutOfRangeException(nameof(downloadTimeout));
+        }
     }
 
     public async Task<string> DownloadAsync(
@@ -27,14 +45,18 @@ public sealed class MusicDownloadManager
         {
             throw new ArgumentException("Le dossier de destination est obligatoire.", nameof(destinationDirectory));
         }
-        if (music.SizeBytes > (ulong)long.MaxValue)
+        if (music.SizeBytes > (ulong)_maxFileSizeBytes)
         {
-            throw new InvalidDataException("La musique est trop grande pour ce système.");
+            throw new InvalidDataException("La taille déclarée par le pair dépasse la limite autorisée.");
         }
 
         Directory.CreateDirectory(destinationDirectory);
         string destinationPath = GetAvailablePath(destinationDirectory, GetSafeFileName(music));
         string temporaryPath = destinationPath + "." + Guid.NewGuid().ToString("N") + ".part";
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(_downloadTimeout);
+        CancellationToken downloadToken = timeout.Token;
+        ulong expectedChunks = GetExpectedChunkCount(music.SizeBytes);
 
         try
         {
@@ -44,7 +66,12 @@ public sealed class MusicDownloadManager
                 uint chunkIndex = 0;
                 while (true)
                 {
-                    cancellationToken.ThrowIfCancellationRequested();
+                    downloadToken.ThrowIfCancellationRequested();
+                    if ((ulong)chunkIndex >= expectedChunks)
+                    {
+                        throw new InvalidDataException("Le pair a envoyé plus de chunks que prévu.");
+                    }
+
                     var request = new Request
                     {
                         MusicRequest = new MusicRequest
@@ -54,7 +81,7 @@ public sealed class MusicDownloadManager
                         }
                     };
                     Response response = await _transport.SendAsync(
-                        peerAddress, request, cancellationToken).ConfigureAwait(false);
+                        peerAddress, request, downloadToken).ConfigureAwait(false);
                     if (response.MusicResponse is not { } chunk)
                     {
                         throw new InvalidDataException("Le pair ne dispose pas de ce chunk ou de cette musique.");
@@ -66,7 +93,7 @@ public sealed class MusicDownloadManager
                         throw new InvalidDataException("Le pair a envoyé trop de données.");
                     }
 
-                    await output.WriteAsync(chunk.Data.Memory, cancellationToken).ConfigureAwait(false);
+                    await output.WriteAsync(chunk.Data.Memory, downloadToken).ConfigureAwait(false);
                     if (chunk.IsLast)
                     {
                         break;
@@ -77,7 +104,7 @@ public sealed class MusicDownloadManager
                     }
                     chunkIndex++;
                 }
-                await output.FlushAsync(cancellationToken).ConfigureAwait(false);
+                await output.FlushAsync(downloadToken).ConfigureAwait(false);
             }
 
             if (new FileInfo(temporaryPath).Length != (long)music.SizeBytes)
@@ -85,7 +112,7 @@ public sealed class MusicDownloadManager
                 throw new InvalidDataException("La taille du fichier téléchargé est incorrecte.");
             }
 
-            string hash = await ComputeHashAsync(temporaryPath, cancellationToken).ConfigureAwait(false);
+            string hash = await ComputeHashAsync(temporaryPath, downloadToken).ConfigureAwait(false);
             if (!string.Equals(hash, music.Hash, StringComparison.OrdinalIgnoreCase))
             {
                 throw new InvalidDataException("L'empreinte du fichier téléchargé est incorrecte.");
@@ -94,12 +121,22 @@ public sealed class MusicDownloadManager
             File.Move(temporaryPath, destinationPath);
             return destinationPath;
         }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested && timeout.IsCancellationRequested)
+        {
+            TryDelete(temporaryPath);
+            throw new TimeoutException("Le téléchargement a expiré.");
+        }
         catch
         {
             TryDelete(temporaryPath);
             throw;
         }
     }
+
+    private static ulong GetExpectedChunkCount(ulong size) => size == 0
+        ? 1UL
+        : size / (ulong)MusicProtocolHandler.ChunkSize +
+          (size % (ulong)MusicProtocolHandler.ChunkSize == 0 ? 0UL : 1UL);
 
     private static void ValidateChunk(MusicResponse chunk, SharedMusic music)
     {
@@ -120,20 +157,54 @@ public sealed class MusicDownloadManager
 
     private static string GetSafeFileName(SharedMusic music)
     {
-        string normalized = music.FileName
-            .Replace('\\', Path.DirectorySeparatorChar)
-            .Replace('/', Path.DirectorySeparatorChar);
-        string fileName = Path.GetFileName(normalized);
-        return string.IsNullOrWhiteSpace(fileName) ? "musique-" + music.Hash : fileName;
+        const string fallback = "musique.download";
+        if (string.IsNullOrWhiteSpace(music.FileName))
+        {
+            return fallback;
+        }
+
+        try
+        {
+            string normalized = music.FileName
+                .Replace('\\', Path.DirectorySeparatorChar)
+                .Replace('/', Path.DirectorySeparatorChar);
+            string fileName = Path.GetFileName(normalized);
+            if (string.IsNullOrWhiteSpace(fileName) || fileName is "." or ".." || Path.IsPathRooted(fileName))
+            {
+                return fallback;
+            }
+            foreach (char invalid in Path.GetInvalidFileNameChars())
+            {
+                fileName = fileName.Replace(invalid, '_');
+            }
+            return string.IsNullOrWhiteSpace(fileName) ? fallback : fileName;
+        }
+        catch (Exception exception) when (exception is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            return fallback;
+        }
     }
 
     private static string GetAvailablePath(string directory, string fileName)
     {
-        string candidate = Path.Combine(directory, fileName);
+        string root = Path.GetFullPath(directory);
+        string candidate = CombineInside(root, fileName);
         for (int index = 1; File.Exists(candidate); index++)
         {
-            candidate = Path.Combine(directory,
+            candidate = CombineInside(root,
                 $"{Path.GetFileNameWithoutExtension(fileName)} ({index}){Path.GetExtension(fileName)}");
+        }
+        return candidate;
+    }
+
+    private static string CombineInside(string root, string fileName)
+    {
+        string candidate = Path.GetFullPath(Path.Combine(root, fileName));
+        string rootWithSeparator = root.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) +
+            Path.DirectorySeparatorChar;
+        if (!candidate.StartsWith(rootWithSeparator, StringComparison.OrdinalIgnoreCase))
+        {
+            throw new InvalidDataException("Le nom du fichier sort du dossier de destination.");
         }
         return candidate;
     }

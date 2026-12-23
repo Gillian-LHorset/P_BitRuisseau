@@ -15,11 +15,13 @@ namespace BitRuisseau.Core.Network;
 /// Service libp2p local : écoute QUIC, découvre les pairs en mDNS et
 /// expose la recherche et le téléchargement de musiques entre pairs.
 /// </summary>
-public sealed class P2PService : IAsyncDisposable, IP2PTransport
+public sealed class P2PService : IAsyncDisposable, IP2PTransport, IP2PService
 {
     public const string ProtocolId = "/bitruisseau/music/1.0.0";
     public const string ListenAddress = "/ip4/0.0.0.0/udp/0/quic-v1";
     public const int MaxMessageSize = 1024 * 1024;
+    public static readonly TimeSpan PeerExpiration = TimeSpan.FromMinutes(5);
+    public static readonly TimeSpan SearchTimeout = TimeSpan.FromSeconds(15);
 
     private readonly MusicCatalog _catalog;
     private readonly MusicProtocolHandler _handler;
@@ -32,6 +34,7 @@ public sealed class P2PService : IAsyncDisposable, IP2PTransport
     private readonly ConcurrentDictionary<string, P2PPeer> _peers = new();
     private readonly SemaphoreSlim _lifecycleGate = new(1, 1);
     private ILocalPeer? _localPeer;
+    private string? _localPeerId;
     private bool _mdnsStarted;
     private bool _disposed;
 
@@ -56,10 +59,24 @@ public sealed class P2PService : IAsyncDisposable, IP2PTransport
 
     public event EventHandler? PeersChanged;
 
-    public IReadOnlyList<P2PPeer> Peers => _peers.Values
-        .OrderBy(peer => peer.PeerId, StringComparer.Ordinal)
-        .ThenBy(peer => peer.Address, StringComparer.Ordinal)
-        .ToArray();
+    public IReadOnlyList<P2PPeer> Peers
+    {
+        get
+        {
+            DateTimeOffset now = DateTimeOffset.UtcNow;
+            foreach (KeyValuePair<string, P2PPeer> pair in _peers)
+            {
+                if (now - pair.Value.LastSeen > PeerExpiration)
+                {
+                    _peers.TryRemove(pair.Key, out _);
+                }
+            }
+            return _peers.Values
+                .OrderBy(peer => peer.PeerId, StringComparer.Ordinal)
+                .ThenBy(peer => peer.Address, StringComparer.Ordinal)
+                .ToArray();
+        }
+    }
 
     public IReadOnlyList<string> ListenAddresses => _localPeer?.ListenAddresses
         .Select(address => address.ToString())
@@ -81,6 +98,7 @@ public sealed class P2PService : IAsyncDisposable, IP2PTransport
 
             Identity identity = await LoadIdentityAsync(cancellationToken).ConfigureAwait(false);
             ILocalPeer peer = _peerFactory.Create(identity);
+            _localPeerId = peer.Identity.PeerId.ToString();
             _peerStore.OnNewPeer += OnNewPeer;
             try
             {
@@ -96,6 +114,7 @@ public sealed class P2PService : IAsyncDisposable, IP2PTransport
             catch
             {
                 _peerStore.OnNewPeer -= OnNewPeer;
+                _localPeerId = null;
                 await peer.DisposeAsync().ConfigureAwait(false);
                 throw;
             }
@@ -131,29 +150,36 @@ public sealed class P2PService : IAsyncDisposable, IP2PTransport
             return Array.Empty<P2PMusicResult>();
         }
 
-        var results = new List<P2PMusicResult>();
-        foreach (P2PPeer peer in peers)
-        {
-            try
-            {
-                results.AddRange(await SearchPeerWithSourceAsync(
-                    peer.Address, query, cancellationToken).ConfigureAwait(false));
-            }
-            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-            {
-                throw;
-            }
-            catch (Exception exception)
-            {
-                // Un pair hors ligne ne doit pas empêcher les autres réponses.
-                LastError = exception.Message;
-            }
-        }
+        var searches = peers.Select(peer => SearchPeerSafelyAsync(peer, query, cancellationToken));
+        var responses = await Task.WhenAll(searches).ConfigureAwait(false);
 
-        return results
+        return responses
+            .SelectMany(response => response)
             .GroupBy(result => result.Music.Hash, StringComparer.OrdinalIgnoreCase)
             .Select(group => group.First())
             .ToArray();
+    }
+
+    private async Task<IReadOnlyList<P2PMusicResult>> SearchPeerSafelyAsync(
+        P2PPeer peer, string query, CancellationToken cancellationToken)
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(SearchTimeout);
+        try
+        {
+            return await SearchPeerWithSourceAsync(peer.Address, query, timeout.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception exception)
+        {
+            // Un pair hors ligne est retiré sans bloquer les autres recherches.
+            LastError = exception.Message;
+            RemovePeer(peer);
+            return Array.Empty<P2PMusicResult>();
+        }
     }
 
     /// <summary>Recherche auprès d'un pair à une multiadresse explicite.</summary>
@@ -204,7 +230,15 @@ public sealed class P2PService : IAsyncDisposable, IP2PTransport
         {
             if (session is not null)
             {
-                await session.DisconnectAsync().ConfigureAwait(false);
+                try
+                {
+                    await session.DisconnectAsync().ConfigureAwait(false);
+                }
+                catch (Exception exception)
+                {
+                    // La déconnexion est au mieux : elle ne doit pas masquer la réponse.
+                    LastError = exception.Message;
+                }
             }
         }
     }
@@ -258,13 +292,21 @@ public sealed class P2PService : IAsyncDisposable, IP2PTransport
         foreach (Multiaddress address in addresses)
         {
             string? peerId = address.GetPeerId()?.ToString();
-            if (peerId is null)
+            if (peerId is null || peerId == _localPeerId)
             {
                 continue;
             }
             _peers[address.ToString()] = new P2PPeer(peerId, address.ToString());
         }
         PeersChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    private void RemovePeer(P2PPeer peer)
+    {
+        if (_peers.TryRemove(peer.Address, out _))
+        {
+            PeersChanged?.Invoke(this, EventArgs.Empty);
+        }
     }
 
     private static string DefaultIdentityPath() => Path.Combine(
@@ -293,6 +335,7 @@ public sealed class P2PService : IAsyncDisposable, IP2PTransport
                 }
                 await _localPeer.DisposeAsync().ConfigureAwait(false);
                 _localPeer = null;
+                _localPeerId = null;
             }
         }
         finally
