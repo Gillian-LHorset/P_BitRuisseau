@@ -21,7 +21,7 @@ public class BitRuisseauProtocolTests : IDisposable
         };
         var expectedResponse = new Response
         {
-            SearchResponse = new SearchResponse()
+            SearchResponse = new SearchResponse { Name = "Alice" }
         };
         expectedResponse.SearchResponse.Songs.Add(new Song
         {
@@ -36,6 +36,7 @@ public class BitRuisseauProtocolTests : IDisposable
 
         Assert.Equal(request.ToByteArray(), channel.Written.ToArray());
         Assert.True(channel.EofWritten);
+        Assert.Equal("Alice", response.SearchResponse.Name);
         Assert.Equal("Da Funk", Assert.Single(response.SearchResponse.Songs).Title);
     }
 

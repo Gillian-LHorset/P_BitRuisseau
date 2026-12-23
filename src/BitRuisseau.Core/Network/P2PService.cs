@@ -39,10 +39,10 @@ public sealed class P2PService : IAsyncDisposable, IP2PTransport, IP2PService
     private bool _mdnsStarted;
     private bool _disposed;
 
-    public P2PService(MusicCatalog catalog, string? identityFilePath = null)
+    public P2PService(MusicCatalog catalog, string? identityFilePath = null, string? name = null)
     {
         _catalog = catalog ?? throw new ArgumentNullException(nameof(catalog));
-        _handler = new MusicProtocolHandler(catalog);
+        _handler = new MusicProtocolHandler(catalog, name: name ?? Environment.UserName);
         _identityFilePath = identityFilePath ?? DefaultIdentityPath();
         _provider = new ServiceCollection()
             .AddLibp2p(builder => builder
@@ -203,7 +203,9 @@ public sealed class P2PService : IAsyncDisposable, IP2PTransport, IP2PService
             SearchRequest = new ProtoSearchRequest { Query = query ?? string.Empty }
         };
         ProtoResponse response = await SendAsync(peerAddress, request, cancellationToken).ConfigureAwait(false);
-        var peer = new P2PPeer(peerId, peerAddress);
+        AddPeer(peerId, peerAddress, response.SearchResponse?.Name);
+        P2PPeer peer = _peers[peerAddress];
+        PeersChanged?.Invoke(this, EventArgs.Empty);
 
         return response.SearchResponse?.Songs
             .Select(song => new P2PMusicResult(MusicProtoMapper.ToSharedMusic(song), peer))
@@ -318,8 +320,23 @@ public sealed class P2PService : IAsyncDisposable, IP2PTransport, IP2PService
         PeersChanged?.Invoke(this, EventArgs.Empty);
     }
 
-    private void AddPeer(string peerId, string address) =>
-        _peers[address] = new P2PPeer(peerId, address);
+    private void AddPeer(string peerId, string address, string? name = null)
+    {
+        if (_peers.TryGetValue(address, out P2PPeer? existing))
+        {
+            _peers[address] = existing with
+            {
+                Name = string.IsNullOrWhiteSpace(name) ? existing.Name : name,
+                LastSeen = DateTimeOffset.UtcNow
+            };
+            return;
+        }
+
+        _peers[address] = new P2PPeer(peerId, address)
+        {
+            Name = string.IsNullOrWhiteSpace(name) ? string.Empty : name
+        };
+    }
 
     private void RemovePeer(P2PPeer peer)
     {

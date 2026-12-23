@@ -16,7 +16,7 @@ public class MusicProtocolHandlerTests : IDisposable
             _temp.FullPath, "da-funk.mp3", title: "Da Funk", artist: "Daft Punk");
         var catalog = new MusicCatalog(new MusicLibrary(new TagLibMetadataReader()));
         await catalog.RefreshAsync(new[] { _temp.FullPath });
-        var handler = new MusicProtocolHandler(catalog);
+        var handler = new MusicProtocolHandler(catalog, name: "Alice");
         var request = new Request
         {
             SearchRequest = new SearchRequest { Query = "daft" }
@@ -24,6 +24,7 @@ public class MusicProtocolHandlerTests : IDisposable
 
         Response response = await handler.HandleAsync(request);
 
+        Assert.Equal("Alice", response.SearchResponse.Name);
         Song song = Assert.Single(response.SearchResponse.Songs);
         Assert.Equal("Da Funk", song.Title);
         Assert.Equal("Daft Punk", song.Artist);

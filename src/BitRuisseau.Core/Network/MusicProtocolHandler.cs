@@ -10,8 +10,9 @@ public sealed class MusicProtocolHandler
 
     private readonly MusicCatalog _catalog;
     private readonly int _maxSearchResults;
+    private readonly string _name;
 
-    public MusicProtocolHandler(MusicCatalog catalog, int maxSearchResults = 100)
+    public MusicProtocolHandler(MusicCatalog catalog, int maxSearchResults = 100, string? name = null)
     {
         _catalog = catalog ?? throw new ArgumentNullException(nameof(catalog));
         if (maxSearchResults <= 0)
@@ -19,6 +20,7 @@ public sealed class MusicProtocolHandler
             throw new ArgumentOutOfRangeException(nameof(maxSearchResults));
         }
         _maxSearchResults = maxSearchResults;
+        _name = name ?? string.Empty;
     }
 
     public async Task<Response> HandleAsync(Request request, CancellationToken cancellationToken = default)
@@ -30,7 +32,7 @@ public sealed class MusicProtocolHandler
         {
             var response = new Response
             {
-                SearchResponse = new SearchResponse()
+                SearchResponse = new SearchResponse { Name = _name }
             };
             response.SearchResponse.Songs.AddRange(
                 _catalog.Search(search.Query, _maxSearchResults).Select(MusicProtoMapper.ToProto));

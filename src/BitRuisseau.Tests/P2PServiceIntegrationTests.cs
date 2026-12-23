@@ -23,7 +23,7 @@ public class P2PServiceIntegrationTests
         await serverCatalog.RefreshAsync(new[] { serverFiles.FullPath });
 
         await using var server = new P2PService(
-            serverCatalog, Path.Combine(serverFiles.FullPath, "identity.bin"));
+            serverCatalog, Path.Combine(serverFiles.FullPath, "identity.bin"), name: "Serveur");
         await using var client = new P2PService(
             clientCatalog, Path.Combine(clientFiles.FullPath, "identity.bin"));
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(45));
@@ -36,8 +36,9 @@ public class P2PServiceIntegrationTests
         IReadOnlyList<P2PMusicResult> results = await client.SearchPeerWithSourceAsync(
             address, "Daft", timeout.Token);
         P2PMusicResult result = Assert.Single(results);
+        Assert.Equal("Serveur", result.Peer.Name);
         string serverPeerId = address.Split('/').Last();
-        Assert.Contains(client.Peers, peer => peer.PeerId == serverPeerId);
+        Assert.Contains(client.Peers, peer => peer.PeerId == serverPeerId && peer.Name == "Serveur");
         string downloadDirectory = clientFiles.CreateSubDirectory("downloads");
         string downloadedPath = await client.DownloadAsync(result, downloadDirectory, timeout.Token);
 
