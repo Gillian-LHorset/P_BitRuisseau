@@ -27,19 +27,19 @@ public sealed class BitRuisseauProtocol : ISessionProtocol<ProtoRequest, ProtoRe
     public async Task ListenAsync(IChannel downChannel, ISessionContext context)
     {
         CancellationToken token = GetToken(downChannel, context);
-        byte[] requestBytes;
+        ProtoRequest request;
         try
         {
-            requestBytes = await ReadToEndAsync(downChannel, MaxRequestBytes, token).ConfigureAwait(false);
+            byte[] requestBytes = await ReadToEndAsync(downChannel, MaxRequestBytes, token).ConfigureAwait(false);
+            request = ProtoRequest.Parser.ParseFrom(requestBytes);
         }
         catch (Exception exception) when (exception is IOException or OperationCanceledException)
         {
-            // Le pair a réinitialisé ou annulé la lecture : sa déconnexion ne
-            // doit pas laisser une exception non gérée sur le thread réseau.
+            // Le flux est incomplet, la requête est invalide ou le pair s'est
+            // déconnecté : ne pas laisser l'exception remonter sur le thread réseau.
             return;
         }
 
-        ProtoRequest request = ProtoRequest.Parser.ParseFrom(requestBytes);
         ProtoResponse response = await _handler.HandleAsync(request, token).ConfigureAwait(false);
         byte[] responseBytes = response.ToByteArray();
         if (responseBytes.Length > MaxResponseBytes)

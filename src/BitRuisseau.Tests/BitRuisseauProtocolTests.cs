@@ -75,6 +75,23 @@ public class BitRuisseauProtocolTests : IDisposable
     }
 
     [Fact]
+    public async Task ListenAsync_RequeteTroncee_EstIgnoree()
+    {
+        BitRuisseauProtocol protocol = CreateProtocol();
+        byte[] requestBytes = new Request
+        {
+            SearchRequest = new SearchRequest { Query = "daft" }
+        }.ToByteArray();
+        var channel = new FakeChannel(
+            ReadResult.Ok(requestBytes.Take(requestBytes.Length - 1).ToArray()),
+            ReadResult.Ended);
+
+        await protocol.ListenAsync(channel, null!);
+
+        Assert.False(channel.Closed);
+    }
+
+    [Fact]
     public async Task DialAsync_RequeteSuperieureA1Mio_EstRefusee()
     {
         var request = new Request
