@@ -10,6 +10,8 @@
     <PackageReference Include="Blake3" Version="3.1.0" />
     <PackageReference Include="Google.Protobuf" Version="3.37.0" />
     <PackageReference Include="Grpc.Tools" Version="2.76.0" PrivateAssets="All" />
+    <PackageReference Include="Nethermind.Libp2p" Version="1.2.3" />
+    <PackageReference Include="Nethermind.Libp2p.Protocols.Quic" Version="1.2.3" />
     <PackageReference Include="TagLibSharp" Version="2.3.0" />
   </ItemGroup>
 

@@ -1,0 +1,255 @@
+using System.Collections.Concurrent;
+using Microsoft.Extensions.DependencyInjection;
+using Multiformats.Address;
+using Nethermind.Libp2p;
+using Nethermind.Libp2p.Core;
+using Nethermind.Libp2p.Core.Discovery;
+using Nethermind.Libp2p.Protocols;
+using ProtoRequest = BitRuisseau.Core.Network.Proto.Request;
+using ProtoResponse = BitRuisseau.Core.Network.Proto.Response;
+using ProtoSearchRequest = BitRuisseau.Core.Network.Proto.SearchRequest;
+
+namespace BitRuisseau.Core.Network;
+
+/// <summary>
+/// Service libp2p local : écoute QUIC, découvre les pairs en mDNS et
+/// expose la recherche de musiques entre pairs.
+/// </summary>
+public sealed class P2PService : IAsyncDisposable
+{
+    public const string ProtocolId = "/bitruisseau/music/1.0.0";
+    public const string ListenAddress = "/ip4/0.0.0.0/udp/0/quic-v1";
+    public const int MaxMessageSize = 1024 * 1024;
+
+    private readonly MusicCatalog _catalog;
+    private readonly MusicProtocolHandler _handler;
+    private readonly string _identityFilePath;
+    private readonly ServiceProvider _provider;
+    private readonly IPeerFactory _peerFactory;
+    private readonly IPeerStore _peerStore;
+    private readonly MDnsDiscoveryProtocol _mdns;
+    private readonly ConcurrentDictionary<string, P2PPeer> _peers = new();
+    private readonly SemaphoreSlim _lifecycleGate = new(1, 1);
+    private ILocalPeer? _localPeer;
+    private bool _mdnsStarted;
+    private bool _disposed;
+
+    public P2PService(MusicCatalog catalog, string? identityFilePath = null)
+    {
+        _catalog = catalog ?? throw new ArgumentNullException(nameof(catalog));
+        _handler = new MusicProtocolHandler(catalog);
+        _identityFilePath = identityFilePath ?? DefaultIdentityPath();
+        _provider = new ServiceCollection()
+            .AddLibp2p(builder => builder
+                .WithQuic()
+                .AddRequestResponseProtocol<ProtoRequest, ProtoResponse>(
+                    (request, context, token) => _handler.HandleAsync(request, token),
+                    ProtocolId,
+                    maxMessageSize: MaxMessageSize))
+            .BuildServiceProvider();
+        _peerFactory = _provider.GetRequiredService<IPeerFactory>();
+        _peerStore = _provider.GetRequiredService<IPeerStore>();
+        _mdns = _provider.GetRequiredService<MDnsDiscoveryProtocol>();
+    }
+
+    public event EventHandler? PeersChanged;
+
+    public IReadOnlyList<P2PPeer> Peers => _peers.Values
+        .OrderBy(peer => peer.PeerId, StringComparer.Ordinal)
+        .ThenBy(peer => peer.Address, StringComparer.Ordinal)
+        .ToArray();
+
+    public IReadOnlyList<string> ListenAddresses => _localPeer?.ListenAddresses
+        .Select(address => address.ToString())
+        .ToArray() ?? Array.Empty<string>();
+
+    public string? LastError { get; private set; }
+
+    /// <summary>Démarre l'écoute QUIC puis la découverte mDNS.</summary>
+    public async Task StartAsync(CancellationToken cancellationToken = default, bool enableMdns = true)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        await _lifecycleGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            if (_localPeer is not null)
+            {
+                return;
+            }
+
+            Identity identity = await LoadIdentityAsync(cancellationToken).ConfigureAwait(false);
+            ILocalPeer peer = _peerFactory.Create(identity);
+            _peerStore.OnNewPeer += OnNewPeer;
+            try
+            {
+                await peer.StartListenAsync(
+                    new[] { Multiaddress.Decode(ListenAddress) }, cancellationToken).ConfigureAwait(false);
+                if (enableMdns)
+                {
+                    await _mdns.StartDiscoveryAsync(peer.ListenAddresses, cancellationToken).ConfigureAwait(false);
+                    _mdnsStarted = true;
+                }
+                _localPeer = peer;
+            }
+            catch
+            {
+                _peerStore.OnNewPeer -= OnNewPeer;
+                await peer.DisposeAsync().ConfigureAwait(false);
+                throw;
+            }
+        }
+        finally
+        {
+            _lifecycleGate.Release();
+        }
+    }
+
+    /// <summary>Actualise les musiques locales exposées aux pairs.</summary>
+    public Task RefreshCatalogAsync(IEnumerable<string> folders, CancellationToken cancellationToken = default) =>
+        _catalog.RefreshAsync(folders, cancellationToken);
+
+    /// <summary>Recherche auprès de tous les pairs actuellement connus.</summary>
+    public async Task<IReadOnlyList<SharedMusic>> SearchAsync(
+        string query, CancellationToken cancellationToken = default)
+    {
+        GetLocalPeer();
+        LastError = null;
+        P2PPeer[] peers = Peers.ToArray();
+        if (peers.Length == 0)
+        {
+            return Array.Empty<SharedMusic>();
+        }
+
+        var results = new List<SharedMusic>();
+        foreach (P2PPeer peer in peers)
+        {
+            try
+            {
+                results.AddRange(await SearchPeerAsync(peer.Address, query, cancellationToken).ConfigureAwait(false));
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception exception)
+            {
+                // Un pair hors ligne ne doit pas empêcher les autres réponses.
+                LastError = exception.Message;
+            }
+        }
+
+        return results
+            .GroupBy(music => music.Hash, StringComparer.OrdinalIgnoreCase)
+            .Select(group => group.First())
+            .ToArray();
+    }
+
+    /// <summary>Recherche auprès d'un pair à une multiadresse explicite.</summary>
+    public async Task<IReadOnlyList<SharedMusic>> SearchPeerAsync(
+        string peerAddress, string query, CancellationToken cancellationToken = default)
+    {
+        ILocalPeer localPeer = GetLocalPeer();
+        Multiaddress address = Multiaddress.Decode(peerAddress);
+        ISession? session = null;
+        try
+        {
+            session = await localPeer.DialAsync(address, cancellationToken).ConfigureAwait(false);
+            var request = new ProtoRequest
+            {
+                SearchRequest = new ProtoSearchRequest { Query = query ?? string.Empty }
+            };
+            ProtoResponse response = await session.DialAsync<
+                RequestResponseProtocol<ProtoRequest, ProtoResponse>,
+                ProtoRequest,
+                ProtoResponse>(request, cancellationToken).ConfigureAwait(false);
+
+            return response.SearchResponse?.Songs
+                .Select(MusicProtoMapper.ToSharedMusic)
+                .ToArray() ?? Array.Empty<SharedMusic>();
+        }
+        finally
+        {
+            if (session is not null)
+            {
+                await session.DisconnectAsync().ConfigureAwait(false);
+            }
+        }
+    }
+
+    private ILocalPeer GetLocalPeer() => _localPeer ??
+        throw new InvalidOperationException("Le service P2P doit être démarré avant une recherche.");
+
+    private async Task<Identity> LoadIdentityAsync(CancellationToken cancellationToken)
+    {
+        if (File.Exists(_identityFilePath))
+        {
+            byte[] privateKey = await File.ReadAllBytesAsync(_identityFilePath, cancellationToken).ConfigureAwait(false);
+            if (privateKey.Length == 0)
+            {
+                throw new InvalidDataException("Le fichier d'identité P2P est vide.");
+            }
+            return new Identity(privateKey);
+        }
+
+        var identity = new Identity();
+        byte[] key = identity.PrivateKey?.Data.ToByteArray() ??
+            throw new InvalidOperationException("La clé privée libp2p est indisponible.");
+        string? directory = Path.GetDirectoryName(_identityFilePath);
+        if (!string.IsNullOrEmpty(directory))
+        {
+            Directory.CreateDirectory(directory);
+        }
+        await File.WriteAllBytesAsync(_identityFilePath, key, cancellationToken).ConfigureAwait(false);
+        return identity;
+    }
+
+    private void OnNewPeer(Multiaddress[] addresses)
+    {
+        foreach (Multiaddress address in addresses)
+        {
+            string? peerId = address.GetPeerId()?.ToString();
+            if (peerId is null)
+            {
+                continue;
+            }
+            _peers[address.ToString()] = new P2PPeer(peerId, address.ToString());
+        }
+        PeersChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    private static string DefaultIdentityPath() => Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+        "BitRuisseau",
+        "p2p-identity.bin");
+
+    public async ValueTask DisposeAsync()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        await _lifecycleGate.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            _disposed = true;
+            if (_localPeer is not null)
+            {
+                _peerStore.OnNewPeer -= OnNewPeer;
+                if (_mdnsStarted)
+                {
+                    await _mdns.DisposeAsync().ConfigureAwait(false);
+                    _mdnsStarted = false;
+                }
+                await _localPeer.DisposeAsync().ConfigureAwait(false);
+                _localPeer = null;
+            }
+        }
+        finally
+        {
+            await _provider.DisposeAsync().ConfigureAwait(false);
+            _lifecycleGate.Release();
+        }
+        _lifecycleGate.Dispose();
+    }
+}
