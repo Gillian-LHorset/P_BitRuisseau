@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using Google.Protobuf;
 using Microsoft.Extensions.DependencyInjection;
 using Multiformats.Address;
 using Nethermind.Libp2p;
@@ -182,9 +183,9 @@ public sealed class P2PService : IAsyncDisposable, IP2PTransport, IP2PService
         }
         catch (Exception exception)
         {
-            // Un pair hors ligne est retiré sans bloquer les autres recherches.
+            // SearchPeerWithSourceAsync ne retire que les pairs invalides ou
+            // inconnus ; une erreur temporaire ne fait pas disparaître un pair nommé.
             LastError = exception.Message;
-            RemovePeer(peer);
             return Array.Empty<P2PMusicResult>();
         }
     }
@@ -236,7 +237,12 @@ public sealed class P2PService : IAsyncDisposable, IP2PTransport, IP2PService
         catch (Exception exception)
         {
             LastError = exception.Message;
-            RemovePeer(peerId, peerAddress);
+            if (_peers.TryGetValue(peerAddress, out P2PPeer? peer) &&
+                string.Equals(peer.PeerId, peerId, StringComparison.Ordinal) &&
+                ShouldRemovePeer(peer, exception))
+            {
+                RemovePeer(peerId, peerAddress);
+            }
             throw;
         }
     }
@@ -294,9 +300,12 @@ public sealed class P2PService : IAsyncDisposable, IP2PTransport, IP2PService
         {
             throw;
         }
-        catch
+        catch (Exception exception)
         {
-            RemovePeer(result.Peer);
+            if (ShouldRemovePeer(result.Peer, exception))
+            {
+                RemovePeer(result.Peer);
+            }
             throw;
         }
     }
@@ -316,9 +325,13 @@ public sealed class P2PService : IAsyncDisposable, IP2PTransport, IP2PService
         {
             throw;
         }
-        catch
+        catch (Exception exception)
         {
-            RemovePeer(peerAddress);
+            if (_peers.TryGetValue(peerAddress, out P2PPeer? peer) &&
+                ShouldRemovePeer(peer, exception))
+            {
+                RemovePeer(peerAddress);
+            }
             throw;
         }
     }
@@ -409,22 +422,59 @@ public sealed class P2PService : IAsyncDisposable, IP2PTransport, IP2PService
     private void AddPeer(
         string peerId, string address, string? name = null, bool isReachable = false)
     {
-        if (_peers.TryGetValue(address, out P2PPeer? existing))
+        _peers.TryGetValue(address, out P2PPeer? existing);
+        string? knownName = existing is not null && !string.IsNullOrWhiteSpace(existing.Name)
+            ? existing.Name
+            : _peers.Values
+                .Where(peer => peer.PeerId == peerId && !string.IsNullOrWhiteSpace(peer.Name))
+                .OrderByDescending(peer => peer.LastSeen)
+                .Select(peer => peer.Name)
+                .FirstOrDefault();
+        string resolvedName = !string.IsNullOrWhiteSpace(name)
+            ? name
+            : knownName ?? string.Empty;
+
+        if (existing is not null)
         {
             _peers[address] = existing with
             {
-                Name = string.IsNullOrWhiteSpace(name) ? existing.Name : name,
+                Name = resolvedName,
                 IsReachable = existing.IsReachable || isReachable,
                 LastSeen = DateTimeOffset.UtcNow
             };
+        }
+        else
+        {
+            _peers[address] = new P2PPeer(peerId, address)
+            {
+                Name = resolvedName,
+                IsReachable = isReachable
+            };
+        }
+
+        if (string.IsNullOrWhiteSpace(resolvedName))
+        {
             return;
         }
 
-        _peers[address] = new P2PPeer(peerId, address)
+        // Une nouvelle adresse ne doit pas faire réapparaître un pair sans nom.
+        foreach (KeyValuePair<string, P2PPeer> pair in _peers
+            .Where(pair => pair.Value.PeerId == peerId && pair.Value.Name != resolvedName)
+            .ToArray())
         {
-            Name = string.IsNullOrWhiteSpace(name) ? string.Empty : name,
-            IsReachable = isReachable
-        };
+            _peers[pair.Key] = pair.Value with { Name = resolvedName };
+        }
+    }
+
+    private static bool ShouldRemovePeer(P2PPeer? peer, Exception exception)
+    {
+        if (exception is InvalidDataException or InvalidProtocolBufferException)
+        {
+            return true;
+        }
+
+        bool transientNetworkError = exception is IOException or OperationCanceledException or TimeoutException;
+        return peer is null || string.IsNullOrWhiteSpace(peer.Name) || !transientNetworkError;
     }
 
     private void RemovePeer(P2PPeer peer) => RemovePeer(peer.PeerId, peer.Address);

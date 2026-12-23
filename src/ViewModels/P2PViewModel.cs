@@ -174,15 +174,52 @@ public sealed class P2PViewModel : ViewModelBase
     public void RefreshPeers()
     {
         string? selectedPeerId = SelectedPeer?.PeerId;
+        P2PPeer[] peers = _p2pService.Peers
+            .Where(peer => !string.IsNullOrWhiteSpace(peer.Name))
+            .ToArray();
         _suppressPeerSelection = true;
         try
         {
-            Peers.Clear();
-            foreach (P2PPeer peer in _p2pService.Peers)
+            // Ne pas vider la collection à chaque annonce mDNS : cela ferait
+            // clignoter la liste et pourrait perdre la sélection.
+            for (int index = Peers.Count - 1; index >= 0; index--)
             {
-                if (!string.IsNullOrWhiteSpace(peer.Name))
+                if (!peers.Any(peer => peer.PeerId == Peers[index].PeerId))
                 {
-                    Peers.Add(peer);
+                    Peers.RemoveAt(index);
+                }
+            }
+
+            for (int index = 0; index < peers.Length; index++)
+            {
+                P2PPeer peer = peers[index];
+                int existingIndex = -1;
+                for (int candidate = 0; candidate < Peers.Count; candidate++)
+                {
+                    if (Peers[candidate].PeerId == peer.PeerId)
+                    {
+                        existingIndex = candidate;
+                        break;
+                    }
+                }
+
+                if (existingIndex < 0)
+                {
+                    Peers.Insert(index, peer);
+                    continue;
+                }
+
+                if (existingIndex != index)
+                {
+                    Peers.Move(existingIndex, index);
+                }
+
+                P2PPeer current = Peers[index];
+                if (!string.Equals(current.Address, peer.Address, StringComparison.Ordinal) ||
+                    !string.Equals(current.Name, peer.Name, StringComparison.Ordinal) ||
+                    current.IsReachable != peer.IsReachable)
+                {
+                    Peers[index] = peer;
                 }
             }
 

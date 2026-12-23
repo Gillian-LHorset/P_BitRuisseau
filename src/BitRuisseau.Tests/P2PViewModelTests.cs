@@ -1,3 +1,4 @@
+using System.Collections.Specialized;
 using BitRuisseau.Core;
 using BitRuisseau.Core.Network;
 using BitRuisseau.ViewModels;
@@ -80,6 +81,27 @@ public class P2PViewModelTests : IDisposable
 
         Assert.Empty(viewModel.Peers);
         Assert.Equal(0, viewModel.PeerCount);
+    }
+
+    [Fact]
+    public void RefreshPeers_SansChangementNeReinitialisePasLaListe()
+    {
+        var repository = new FolderRepository(Path.Combine(_temp.FullPath, "store"));
+        var service = new FakeP2PService();
+        var viewModel = new P2PViewModel(service, repository);
+        viewModel.RefreshPeers();
+        int resetCount = 0;
+        viewModel.Peers.CollectionChanged += (_, args) =>
+        {
+            if (args.Action == NotifyCollectionChangedAction.Reset)
+            {
+                resetCount++;
+            }
+        };
+
+        viewModel.RefreshPeers();
+
+        Assert.Equal(0, resetCount);
     }
 
     [Fact]

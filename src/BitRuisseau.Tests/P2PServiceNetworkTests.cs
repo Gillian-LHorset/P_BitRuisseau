@@ -41,6 +41,24 @@ public class P2PServiceNetworkTests
     }
 
     [Fact]
+    public async Task SearchPeer_ErreurTemporaireConserveUnPairNomme()
+    {
+        using var files = new TempDirectory();
+        await using var service = CreateService(files.FullPath);
+        string address = CreateAddress();
+        string peerId = Multiaddress.Decode(address).GetPeerId()!.ToString();
+        AddPeer(service, peerId, address, "Alice");
+        SetLocalPeer(service, new FakeLocalPeer(new PeerConnectionException("Délai dépassé.")));
+
+        await Assert.ThrowsAsync<IOException>(() =>
+            service.SearchPeerWithSourceAsync(address, string.Empty));
+
+        P2PPeer peer = Assert.Single(service.Peers);
+        Assert.Equal("Alice", peer.Name);
+        Assert.Equal(address, peer.Address);
+    }
+
+    [Fact]
     public async Task DisposeAsync_CanalDejaFerme_EstIgnore()
     {
         using var files = new TempDirectory();
@@ -59,6 +77,11 @@ public class P2PServiceNetworkTests
 
     private static string CreateAddress() =>
         $"/ip4/127.0.0.1/udp/1/quic-v1/p2p/{new Identity().PeerId}";
+
+    private static void AddPeer(P2PService service, string peerId, string address, string name) =>
+        typeof(P2PService)
+            .GetMethod("AddPeer", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .Invoke(service, new object?[] { peerId, address, name, true });
 
     private static void SetLocalPeer(P2PService service, ILocalPeer peer) =>
         typeof(P2PService)

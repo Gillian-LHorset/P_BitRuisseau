@@ -30,6 +30,26 @@ public class P2PServicePeerFilterTests
     }
 
     [Fact]
+    public async Task AddPeer_NouvelleAdresseConserveLeNom()
+    {
+        using var files = new TempDirectory();
+        await using var service = new P2PService(
+            new MusicCatalog(new MusicLibrary(new TagLibMetadataReader())),
+            Path.Combine(files.FullPath, "identity.bin"));
+        string peerId = new Identity().PeerId.ToString();
+        string oldAddress = $"/ip4/127.0.0.1/udp/1/quic-v1/p2p/{peerId}";
+        string newAddress = $"/ip4/127.0.0.1/udp/2/quic-v1/p2p/{peerId}";
+
+        InvokeAddPeer(service, peerId, oldAddress, "Alice");
+        InvokeAddPeer(service, peerId, newAddress, null);
+        InvokeRemovePeer(service, peerId, oldAddress);
+
+        P2PPeer peer = Assert.Single(service.Peers);
+        Assert.Equal("Alice", peer.Name);
+        Assert.Equal(newAddress, peer.Address);
+    }
+
+    [Fact]
     public async Task SearchPeerWithSourceAsync_EchecRetireLaConnexion()
     {
         if (!System.Net.Quic.QuicListener.IsSupported)
@@ -60,6 +80,20 @@ public class P2PServicePeerFilterTests
             .GetMethod("OnNewPeer", BindingFlags.Instance | BindingFlags.NonPublic)!
             .Invoke(service, new object[] { new[] { Multiaddress.Decode(address) } });
     }
+
+    private static void InvokeAddPeer(
+        P2PService service, string peerId, string address, string? name) =>
+        typeof(P2PService)
+            .GetMethod("AddPeer", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .Invoke(service, new object?[] { peerId, address, name, false });
+
+    private static void InvokeRemovePeer(P2PService service, string peerId, string address) =>
+        typeof(P2PService)
+            .GetMethod(
+                "RemovePeer",
+                BindingFlags.Instance | BindingFlags.NonPublic,
+                new[] { typeof(string), typeof(string) })!
+            .Invoke(service, new object[] { peerId, address });
 
     private static IPeerStore GetPeerStore(P2PService service) =>
         (IPeerStore)typeof(P2PService)
