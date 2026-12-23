@@ -13,6 +13,8 @@ public sealed class P2PViewModel : ViewModelBase
     private readonly IP2PService _p2pService;
     private readonly FolderRepository _folderRepository;
     private readonly CancellationTokenSource _lifetime = new();
+    private CancellationTokenSource? _operationCancellation;
+    private int _operationVersion;
     private bool _initialized;
     private bool _isBusy;
     private string _query = string.Empty;
@@ -20,6 +22,8 @@ public sealed class P2PViewModel : ViewModelBase
     private string _downloadDirectory = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads", "BitRuisseau");
     private P2PMusicResult? _selectedResult;
+    private P2PPeer? _selectedPeer;
+    private bool _suppressPeerSelection;
 
     public P2PViewModel(IP2PService p2pService, FolderRepository folderRepository)
     {
@@ -36,6 +40,11 @@ public sealed class P2PViewModel : ViewModelBase
     public ICommand DownloadCommand { get; }
     public bool HasResults => Results.Count > 0;
     public int PeerCount => Peers.Count;
+    public bool HasSelectedPeer => SelectedPeer is not null;
+    public string SelectedPeerName => SelectedPeer?.PeerId ?? "Sélectionnez une personne connectée";
+    public string MusicListHeader => SelectedPeer is null
+        ? "Musiques du pair"
+        : $"Musiques de {SelectedPeer.PeerId}";
 
     public string Query
     {
@@ -53,6 +62,31 @@ public sealed class P2PViewModel : ViewModelBase
     {
         get => _downloadDirectory;
         set => SetProperty(ref _downloadDirectory, value);
+    }
+
+    public P2PPeer? SelectedPeer
+    {
+        get => _selectedPeer;
+        set
+        {
+            if (!SetProperty(ref _selectedPeer, value))
+            {
+                return;
+            }
+
+            OnPropertyChanged(nameof(HasSelectedPeer));
+            OnPropertyChanged(nameof(SelectedPeerName));
+            OnPropertyChanged(nameof(MusicListHeader));
+            if (!_suppressPeerSelection)
+            {
+                if (value is not null)
+                {
+                    // La sélection affiche tout le catalogue du pair, pas l'ancien filtre.
+                    Query = string.Empty;
+                }
+                _ = LoadPeerMusicsAsync();
+            }
+        }
     }
 
     public P2PMusicResult? SelectedResult
@@ -87,23 +121,37 @@ public sealed class P2PViewModel : ViewModelBase
             return;
         }
 
-        IsBusy = true;
+        BeginOperation(out int operation);
         StatusText = "Démarrage du service P2P…";
         try
         {
+            // L'initialisation suit la durée de vie du service, y compris après
+            // sa fin normale, afin que CancelOperations reste effectif.
             await _p2pService.StartAsync(_lifetime.Token).ConfigureAwait(true);
             await _p2pService.RefreshCatalogAsync(FolderPaths, _lifetime.Token).ConfigureAwait(true);
+            if (!IsCurrentOperation(operation))
+            {
+                return;
+            }
+
             _initialized = true;
             RefreshPeers();
             StatusText = $"P2P actif — {Peers.Count} pair(s) découvert(s).";
         }
+        catch (OperationCanceledException) when (!IsCurrentOperation(operation) || _lifetime.IsCancellationRequested)
+        {
+            // Une nouvelle opération ou la fermeture de la fenêtre a pris le relais.
+        }
         catch (Exception exception)
         {
-            StatusText = "P2P indisponible : " + exception.Message;
+            if (IsCurrentOperation(operation))
+            {
+                StatusText = "P2P indisponible : " + exception.Message;
+            }
         }
         finally
         {
-            IsBusy = false;
+            EndOperation(operation);
         }
     }
 
@@ -122,12 +170,86 @@ public sealed class P2PViewModel : ViewModelBase
 
     public void RefreshPeers()
     {
-        Peers.Clear();
-        foreach (P2PPeer peer in _p2pService.Peers)
+        string? selectedAddress = SelectedPeer?.Address;
+        _suppressPeerSelection = true;
+        try
         {
-            Peers.Add(peer);
+            Peers.Clear();
+            foreach (P2PPeer peer in _p2pService.Peers)
+            {
+                Peers.Add(peer);
+            }
+
+            if (selectedAddress is not null)
+            {
+                // Conserver la sélection si le pair est toujours présent, sans
+                // relancer inutilement le chargement de son catalogue.
+                SelectedPeer = Peers.FirstOrDefault(peer => peer.Address == selectedAddress);
+            }
         }
+        finally
+        {
+            _suppressPeerSelection = false;
+        }
+
         OnPropertyChanged(nameof(PeerCount));
+        if (selectedAddress is not null && SelectedPeer is null)
+        {
+            SetResults(Array.Empty<P2PMusicResult>());
+            StatusText = "Le pair sélectionné n'est plus connecté.";
+        }
+    }
+
+    /// <summary>Charge toutes les musiques du pair sélectionné.</summary>
+    public async Task LoadPeerMusicsAsync()
+    {
+        P2PPeer? peer = SelectedPeer;
+        CancellationToken token = BeginOperation(out int operation);
+        SetResults(Array.Empty<P2PMusicResult>());
+
+        try
+        {
+            if (peer is null)
+            {
+                StatusText = Peers.Count == 0
+                    ? "Aucun pair connecté pour le moment."
+                    : "Sélectionnez une personne connectée pour voir ses musiques.";
+                return;
+            }
+
+            StatusText = $"Chargement des musiques de {peer.PeerId}…";
+            IReadOnlyList<P2PMusicResult> results = await _p2pService.SearchPeerWithSourceAsync(
+                peer.Address, string.Empty, token).ConfigureAwait(true);
+            if (!IsCurrentOperation(operation) ||
+                !string.Equals(SelectedPeer?.Address, peer.Address, StringComparison.Ordinal))
+            {
+                return;
+            }
+
+            SetResults(results);
+            StatusText = results.Count == 0
+                ? $"Aucune musique partagée par {peer.PeerId}."
+                : $"{results.Count} musique(s) de {peer.PeerId}.";
+            if (!string.IsNullOrWhiteSpace(_p2pService.LastError))
+            {
+                StatusText += " " + _p2pService.LastError;
+            }
+        }
+        catch (OperationCanceledException) when (!IsCurrentOperation(operation) || _lifetime.IsCancellationRequested)
+        {
+            // Le pair précédent ou la fermeture de la fenêtre a annulé cette requête.
+        }
+        catch (Exception exception)
+        {
+            if (IsCurrentOperation(operation))
+            {
+                StatusText = "Chargement des musiques impossible : " + exception.Message;
+            }
+        }
+        finally
+        {
+            EndOperation(operation);
+        }
     }
 
     public async Task SearchAsync()
@@ -137,33 +259,51 @@ public sealed class P2PViewModel : ViewModelBase
             return;
         }
 
-        IsBusy = true;
-        StatusText = "Recherche auprès des pairs…";
+        P2PPeer? selectedPeer = SelectedPeer;
+        CancellationToken token = BeginOperation(out int operation);
+        StatusText = selectedPeer is null
+            ? "Recherche auprès des pairs…"
+            : $"Recherche dans les musiques de {selectedPeer.PeerId}…";
         try
         {
-            IReadOnlyList<P2PMusicResult> results = await _p2pService.SearchWithSourceAsync(Query, _lifetime.Token);
-            Results.Clear();
-            foreach (P2PMusicResult result in results)
+            IReadOnlyList<P2PMusicResult> results = selectedPeer is null
+                ? await _p2pService.SearchWithSourceAsync(Query, token).ConfigureAwait(true)
+                : await _p2pService.SearchPeerWithSourceAsync(selectedPeer.Address, Query, token).ConfigureAwait(true);
+            if (!IsCurrentOperation(operation))
             {
-                Results.Add(result);
+                return;
             }
-            SelectedResult = null;
-            OnPropertyChanged(nameof(HasResults));
-            StatusText = results.Count == 0
-                ? "Aucun résultat. Vérifiez les pairs découverts."
-                : $"{results.Count} résultat(s).";
+
+            SetResults(results);
+            if (results.Count == 0)
+            {
+                StatusText = selectedPeer is null
+                    ? "Aucun résultat. Vérifiez les pairs découverts."
+                    : $"Aucune musique de {selectedPeer.PeerId} ne correspond à la recherche.";
+            }
+            else
+            {
+                StatusText = $"{results.Count} résultat(s).";
+            }
             if (!string.IsNullOrWhiteSpace(_p2pService.LastError))
             {
                 StatusText += " " + _p2pService.LastError;
             }
         }
+        catch (OperationCanceledException) when (!IsCurrentOperation(operation) || _lifetime.IsCancellationRequested)
+        {
+            // Une nouvelle opération ou la fermeture de la fenêtre a pris le relais.
+        }
         catch (Exception exception)
         {
-            StatusText = "Recherche impossible : " + exception.Message;
+            if (IsCurrentOperation(operation))
+            {
+                StatusText = "Recherche impossible : " + exception.Message;
+            }
         }
         finally
         {
-            IsBusy = false;
+            EndOperation(operation);
         }
     }
 
@@ -174,27 +314,74 @@ public sealed class P2PViewModel : ViewModelBase
             return;
         }
 
-        IsBusy = true;
+        CancellationToken token = BeginOperation(out int operation);
         StatusText = "Téléchargement en cours…";
         try
         {
-            string path = await _p2pService.DownloadAsync(result, DownloadDirectory, _lifetime.Token);
-            StatusText = "Téléchargement terminé : " + path;
+            string path = await _p2pService.DownloadAsync(result, DownloadDirectory, token).ConfigureAwait(true);
+            if (IsCurrentOperation(operation))
+            {
+                StatusText = "Téléchargement terminé : " + path;
+            }
+        }
+        catch (OperationCanceledException) when (!IsCurrentOperation(operation) || _lifetime.IsCancellationRequested)
+        {
+            // Une nouvelle opération ou la fermeture de la fenêtre a pris le relais.
         }
         catch (Exception exception)
         {
-            StatusText = "Téléchargement impossible : " + exception.Message;
+            if (IsCurrentOperation(operation))
+            {
+                StatusText = "Téléchargement impossible : " + exception.Message;
+            }
         }
         finally
         {
-            IsBusy = false;
+            EndOperation(operation);
         }
     }
 
-    /// <summary>Annule la recherche, le téléchargement et l'initialisation en cours.</summary>
+    /// <summary>Annule les opérations réseau en cours et libère le service à la fermeture.</summary>
     public void CancelOperations() => _lifetime.Cancel();
 
     private IEnumerable<string> FolderPaths => _folderRepository.Folders
         .Select(folder => folder.FullPath)
         .ToArray();
+
+    private CancellationToken BeginOperation(out int operation)
+    {
+        // Invalider d'abord l'ancienne version évite qu'une annulation synchrone
+        // écrive des résultats après le changement de sélection.
+        operation = ++_operationVersion;
+        _operationCancellation?.Cancel();
+        _operationCancellation?.Dispose();
+        _operationCancellation = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
+        IsBusy = true;
+        return _operationCancellation.Token;
+    }
+
+    private bool IsCurrentOperation(int operation) => operation == _operationVersion;
+
+    private void EndOperation(int operation)
+    {
+        if (!IsCurrentOperation(operation))
+        {
+            return;
+        }
+
+        IsBusy = false;
+        _operationCancellation?.Dispose();
+        _operationCancellation = null;
+    }
+
+    private void SetResults(IEnumerable<P2PMusicResult> results)
+    {
+        Results.Clear();
+        foreach (P2PMusicResult result in results)
+        {
+            Results.Add(result);
+        }
+        SelectedResult = null;
+        OnPropertyChanged(nameof(HasResults));
+    }
 }

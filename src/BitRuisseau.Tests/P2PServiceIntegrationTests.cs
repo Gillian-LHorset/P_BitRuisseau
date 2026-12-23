@@ -36,6 +36,8 @@ public class P2PServiceIntegrationTests
         IReadOnlyList<P2PMusicResult> results = await client.SearchPeerWithSourceAsync(
             address, "Daft", timeout.Token);
         P2PMusicResult result = Assert.Single(results);
+        string serverPeerId = address.Split('/').Last();
+        Assert.Contains(client.Peers, peer => peer.PeerId == serverPeerId);
         string downloadDirectory = clientFiles.CreateSubDirectory("downloads");
         string downloadedPath = await client.DownloadAsync(result, downloadDirectory, timeout.Token);
 

@@ -13,6 +13,8 @@ public interface IP2PService : IAsyncDisposable
     Task RefreshCatalogAsync(IEnumerable<string> folders, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<P2PMusicResult>> SearchWithSourceAsync(
         string query, CancellationToken cancellationToken = default);
+    Task<IReadOnlyList<P2PMusicResult>> SearchPeerWithSourceAsync(
+        string peerAddress, string query, CancellationToken cancellationToken = default);
     Task<string> DownloadAsync(
         P2PMusicResult result,
         string destinationDirectory,

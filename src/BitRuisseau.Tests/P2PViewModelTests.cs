@@ -34,6 +34,25 @@ public class P2PViewModelTests : IDisposable
     }
 
     [Fact]
+    public async Task SelectionPair_ChargeToutesSesMusiques()
+    {
+        var repository = new FolderRepository(Path.Combine(_temp.FullPath, "store"));
+        var service = new FakeP2PService();
+        var viewModel = new P2PViewModel(service, repository);
+        await viewModel.InitializeAsync();
+        viewModel.Query = "ancien filtre";
+
+        viewModel.SelectedPeer = service.Peers[0];
+
+        Assert.Equal(string.Empty, viewModel.Query);
+        Assert.Equal(service.Peers[0].Address, service.LastPeerAddress);
+        Assert.Equal(string.Empty, service.LastPeerQuery);
+        P2PMusicResult result = Assert.Single(viewModel.Results);
+        Assert.Equal("Da Funk", result.Music.Title);
+        Assert.False(viewModel.IsBusy);
+    }
+
+    [Fact]
     public async Task CancelOperations_AnnuleLeTokenDuService()
     {
         var repository = new FolderRepository(Path.Combine(_temp.FullPath, "store"));
@@ -62,6 +81,8 @@ public class P2PViewModelTests : IDisposable
         public bool Started { get; private set; }
         public CancellationToken StartToken { get; private set; }
         public bool CatalogRefreshed { get; private set; }
+        public string? LastPeerAddress { get; private set; }
+        public string? LastPeerQuery { get; private set; }
         public P2PMusicResult? DownloadedResult { get; private set; }
 
         public Task StartAsync(CancellationToken cancellationToken = default, bool enableMdns = true)
@@ -81,6 +102,14 @@ public class P2PViewModelTests : IDisposable
         public Task<IReadOnlyList<P2PMusicResult>> SearchWithSourceAsync(
             string query, CancellationToken cancellationToken = default) =>
             Task.FromResult<IReadOnlyList<P2PMusicResult>>(new[] { Result });
+
+        public Task<IReadOnlyList<P2PMusicResult>> SearchPeerWithSourceAsync(
+            string peerAddress, string query, CancellationToken cancellationToken = default)
+        {
+            LastPeerAddress = peerAddress;
+            LastPeerQuery = query;
+            return Task.FromResult<IReadOnlyList<P2PMusicResult>>(new[] { Result });
+        }
 
         public Task<string> DownloadAsync(
             P2PMusicResult result,
