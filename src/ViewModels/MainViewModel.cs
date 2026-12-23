@@ -31,6 +31,7 @@ public class MainViewModel : ViewModelBase
 
         Musics = new ObservableCollection<MusicRowViewModel>();
         OpenFoldersDialogCommand = new RelayCommand(_ => OpenFoldersDialog());
+        OpenP2PDialogCommand = new RelayCommand(_ => P2PDialogRequested?.Invoke(this, EventArgs.Empty));
         PlayPauseCommand = new RelayCommand(_ => PlayPause(), _ => Musics.Count > 0);
         NextCommand = new RelayCommand(_ => PlayNext(), _ => Musics.Count > 0);
         PreviousCommand = new RelayCommand(_ => PlayPrevious(), _ => Musics.Count > 0);
@@ -105,6 +106,8 @@ public class MainViewModel : ViewModelBase
     /// <summary>Ouvre le menu « Fichier » et son option d'accès aux dossiers de musique.</summary>
     public ICommand OpenFoldersDialogCommand { get; }
 
+    public ICommand OpenP2PDialogCommand { get; }
+
     public ICommand PlayPauseCommand { get; }
 
     public ICommand NextCommand { get; }
@@ -120,6 +123,9 @@ public class MainViewModel : ViewModelBase
     /// pour instancier et afficher la fenêtre correspondante.
     /// </summary>
     public event EventHandler<MusicFoldersViewModel>? FoldersDialogRequested;
+
+    /// <summary>Levé pour ouvrir la fenêtre de partage P2P.</summary>
+    public event EventHandler? P2PDialogRequested;
 
     /// <summary>
     /// Recalcule l'affichage de la progression depuis l'état du lecteur.

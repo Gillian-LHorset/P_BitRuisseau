@@ -1,0 +1,94 @@
+using BitRuisseau.Core;
+using BitRuisseau.Core.Network;
+using BitRuisseau.ViewModels;
+using Xunit;
+
+namespace BitRuisseau.Tests;
+
+public class P2PViewModelTests : IDisposable
+{
+    private readonly TempDirectory _temp = new();
+
+    [Fact]
+    public async Task InitializeSearchAndDownload_UtilisentLeService()
+    {
+        var repository = new FolderRepository(Path.Combine(_temp.FullPath, "store"));
+        repository.Add(_temp.FullPath);
+        var service = new FakeP2PService();
+        var viewModel = new P2PViewModel(service, repository);
+
+        await viewModel.InitializeAsync();
+        viewModel.Query = "daft";
+        await viewModel.SearchAsync();
+        P2PMusicResult result = Assert.Single(viewModel.Results);
+        viewModel.SelectedResult = result;
+        viewModel.DownloadDirectory = _temp.CreateSubDirectory("downloads");
+        await viewModel.DownloadAsync();
+
+        Assert.True(service.Started);
+        Assert.True(service.CatalogRefreshed);
+        Assert.Same(result, service.DownloadedResult);
+        Assert.Contains("terminé", viewModel.StatusText);
+    }
+
+    [Fact]
+    public async Task CancelOperations_AnnuleLeTokenDuService()
+    {
+        var repository = new FolderRepository(Path.Combine(_temp.FullPath, "store"));
+        var service = new FakeP2PService();
+        var viewModel = new P2PViewModel(service, repository);
+        await viewModel.InitializeAsync();
+
+        viewModel.CancelOperations();
+
+        Assert.True(service.StartToken.IsCancellationRequested);
+    }
+
+    public void Dispose() => _temp.Dispose();
+
+    private sealed class FakeP2PService : IP2PService
+    {
+        private static readonly P2PMusicResult Result = new(
+            new SharedMusic(new string('a', 64), "Da Funk", "Daft Punk", "Discovery",
+                120, "da-funk.mp3", 1024),
+            new P2PPeer("peer-1", "/ip4/127.0.0.1/udp/4001/quic-v1/p2p/peer-1"));
+
+        public event EventHandler? PeersChanged { add { } remove { } }
+        public IReadOnlyList<P2PPeer> Peers { get; } = new[] { Result.Peer };
+        public IReadOnlyList<string> ListenAddresses { get; } = new[] { "listen" };
+        public string? LastError => null;
+        public bool Started { get; private set; }
+        public CancellationToken StartToken { get; private set; }
+        public bool CatalogRefreshed { get; private set; }
+        public P2PMusicResult? DownloadedResult { get; private set; }
+
+        public Task StartAsync(CancellationToken cancellationToken = default, bool enableMdns = true)
+        {
+            Started = true;
+            StartToken = cancellationToken;
+            return Task.CompletedTask;
+        }
+
+        public Task RefreshCatalogAsync(
+            IEnumerable<string> folders, CancellationToken cancellationToken = default)
+        {
+            CatalogRefreshed = true;
+            return Task.CompletedTask;
+        }
+
+        public Task<IReadOnlyList<P2PMusicResult>> SearchWithSourceAsync(
+            string query, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<P2PMusicResult>>(new[] { Result });
+
+        public Task<string> DownloadAsync(
+            P2PMusicResult result,
+            string destinationDirectory,
+            CancellationToken cancellationToken = default)
+        {
+            DownloadedResult = result;
+            return Task.FromResult(Path.Combine(destinationDirectory, result.Music.FileName));
+        }
+
+        public ValueTask DisposeAsync() => default;
+    }
+}
