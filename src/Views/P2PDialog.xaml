@@ -20,6 +20,8 @@
             <TextBlock Text="{Binding PeerCount}" VerticalAlignment="Center"/>
             <TextBlock Text="{Binding StatusText}" Margin="18,0,0,0" VerticalAlignment="Center"
                        TextWrapping="Wrap"/>
+            <Button Content="Recharger les pairs" Command="{Binding ReloadPeersCommand}"
+                    Margin="12,0,0,0" Padding="12,4" VerticalAlignment="Center"/>
         </StackPanel>
 
         <StackPanel Grid.Row="1" Orientation="Horizontal" Margin="0,0,0,10">

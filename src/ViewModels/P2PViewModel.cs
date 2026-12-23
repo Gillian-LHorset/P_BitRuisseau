@@ -33,12 +33,14 @@ public sealed class P2PViewModel : ViewModelBase
         _folderRepository = folderRepository ?? throw new ArgumentNullException(nameof(folderRepository));
         Results = new ObservableCollection<P2PMusicResult>();
         SearchCommand = new RelayCommand(_ => _ = SearchAsync(), _ => !IsBusy);
+        ReloadPeersCommand = new RelayCommand(_ => _ = ReloadPeersAsync(), _ => !IsBusy);
         DownloadCommand = new RelayCommand(_ => _ = DownloadAsync(), _ => !IsBusy && SelectedResult is not null);
     }
 
     public ObservableCollection<P2PMusicResult> Results { get; }
     public ObservableCollection<P2PPeer> Peers { get; } = new();
     public ICommand SearchCommand { get; }
+    public ICommand ReloadPeersCommand { get; }
     public ICommand DownloadCommand { get; }
     public bool HasResults => Results.Count > 0;
     public int PeerCount => Peers.Count;
@@ -168,6 +170,27 @@ public sealed class P2PViewModel : ViewModelBase
         catch (Exception exception)
         {
             StatusText = "Catalogue P2P non actualisé : " + exception.Message;
+        }
+    }
+
+    /// <summary>Recharge la liste des pairs et demande leurs noms si nécessaire.</summary>
+    public async Task ReloadPeersAsync()
+    {
+        try
+        {
+            StatusText = "Rechargement des pairs…";
+            RefreshPeers();
+            await LoadPeerNamesAsync().ConfigureAwait(true);
+            RefreshPeers();
+            StatusText = $"Rechargement terminé — {Peers.Count} pair(s) affiché(s).";
+        }
+        catch (OperationCanceledException) when (_lifetime.IsCancellationRequested)
+        {
+            // La fenêtre est en cours de fermeture.
+        }
+        catch (Exception exception)
+        {
+            StatusText = "Rechargement impossible : " + exception.Message;
         }
     }
 

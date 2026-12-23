@@ -84,6 +84,23 @@ public class P2PViewModelTests : IDisposable
     }
 
     [Fact]
+    public async Task ReloadPeers_ActualiseLaListeEtLesNoms()
+    {
+        var repository = new FolderRepository(Path.Combine(_temp.FullPath, "store"));
+        var service = new FakeP2PService(hasName: false);
+        var viewModel = new P2PViewModel(service, repository);
+        viewModel.RefreshPeers();
+        Assert.Empty(viewModel.Peers);
+
+        await viewModel.ReloadPeersAsync();
+
+        P2PPeer peer = Assert.Single(viewModel.Peers);
+        Assert.Equal("Alice", peer.Name);
+        Assert.Equal(string.Empty, service.LastPeerQuery);
+        Assert.Contains("Rechargement terminé", viewModel.StatusText);
+    }
+
+    [Fact]
     public void RefreshPeers_SansChangementNeReinitialisePasLaListe()
     {
         var repository = new FolderRepository(Path.Combine(_temp.FullPath, "store"));
