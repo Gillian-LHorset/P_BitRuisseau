@@ -55,6 +55,21 @@ public class P2PViewModelTests : IDisposable
     }
 
     [Fact]
+    public async Task InitializeChargeLesNomsDesPairsSansNom()
+    {
+        var repository = new FolderRepository(Path.Combine(_temp.FullPath, "store"));
+        var service = new FakeP2PService(hasName: false);
+        var viewModel = new P2PViewModel(service, repository);
+
+        await viewModel.InitializeAsync();
+
+        Assert.Equal(string.Empty, service.LastPeerQuery);
+        P2PPeer peer = Assert.Single(viewModel.Peers);
+        Assert.Equal("Alice", peer.Name);
+        Assert.Equal("Alice", peer.DisplayName);
+    }
+
+    [Fact]
     public void DisplayName_UtiliseLePeerIdSansNom()
     {
         var peer = new P2PPeer("peer-1", "address");
@@ -87,8 +102,15 @@ public class P2PViewModelTests : IDisposable
                 Name = "Alice"
             });
 
-        public event EventHandler? PeersChanged { add { } remove { } }
-        public IReadOnlyList<P2PPeer> Peers { get; } = new[] { Result.Peer };
+        public FakeP2PService(bool hasName = true)
+        {
+            Peers = hasName
+                ? new[] { Result.Peer }
+                : new[] { Result.Peer with { Name = string.Empty } };
+        }
+
+        public event EventHandler? PeersChanged;
+        public IReadOnlyList<P2PPeer> Peers { get; private set; }
         public IReadOnlyList<string> ListenAddresses { get; } = new[] { "listen" };
         public string? LastError => null;
         public bool Started { get; private set; }
@@ -121,6 +143,8 @@ public class P2PViewModelTests : IDisposable
         {
             LastPeerAddress = peerAddress;
             LastPeerQuery = query;
+            Peers = new[] { Result.Peer };
+            PeersChanged?.Invoke(this, EventArgs.Empty);
             return Task.FromResult<IReadOnlyList<P2PMusicResult>>(new[] { Result });
         }
 

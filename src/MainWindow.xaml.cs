@@ -109,7 +109,11 @@ namespace BitRuisseau {
                 var viewModel = new P2PViewModel(service, _folderRepository);
                 _p2pService = service;
                 _p2pViewModel = viewModel;
-                service.PeersChanged += (_, _) => Dispatcher.BeginInvoke(viewModel.RefreshPeers);
+                service.PeersChanged += (_, _) => Dispatcher.BeginInvoke(new Action(() =>
+                {
+                    viewModel.RefreshPeers();
+                    _ = viewModel.LoadPeerNamesAsync();
+                }));
             }
 
             await _p2pViewModel.InitializeAsync();

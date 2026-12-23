@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Collections.ObjectModel;
 using System.IO;
 using System.Windows.Input;
@@ -13,6 +14,7 @@ public sealed class P2PViewModel : ViewModelBase
     private readonly IP2PService _p2pService;
     private readonly FolderRepository _folderRepository;
     private readonly CancellationTokenSource _lifetime = new();
+    private readonly ConcurrentDictionary<string, byte> _pendingNameRequests = new();
     private CancellationTokenSource? _operationCancellation;
     private int _operationVersion;
     private bool _initialized;
@@ -137,6 +139,7 @@ public sealed class P2PViewModel : ViewModelBase
             _initialized = true;
             RefreshPeers();
             StatusText = $"P2P actif — {Peers.Count} pair(s) découvert(s).";
+            _ = LoadPeerNamesAsync();
         }
         catch (OperationCanceledException) when (!IsCurrentOperation(operation) || _lifetime.IsCancellationRequested)
         {
@@ -198,6 +201,56 @@ public sealed class P2PViewModel : ViewModelBase
         {
             SetResults(Array.Empty<P2PMusicResult>());
             StatusText = "Le pair sélectionné n'est plus connecté.";
+        }
+    }
+
+    /// <summary>Demande aux pairs sans nom de répondre avec leur <see cref="P2PPeer.Name"/>.</summary>
+    public async Task LoadPeerNamesAsync()
+    {
+        try
+        {
+            P2PPeer[] peers = _p2pService.Peers
+                .Where(peer => string.IsNullOrWhiteSpace(peer.Name))
+                .ToArray();
+            if (peers.Length == 0)
+            {
+                return;
+            }
+
+            await Task.WhenAll(peers.Select(LoadPeerNameAsync)).ConfigureAwait(true);
+            if (!_lifetime.IsCancellationRequested)
+            {
+                RefreshPeers();
+            }
+        }
+        catch (Exception)
+        {
+            // Le chargement des noms est best effort : le PeerId reste affiché
+            // si un pair ne répond pas ou ne connaît pas encore son nom.
+        }
+    }
+
+    private async Task LoadPeerNameAsync(P2PPeer peer)
+    {
+        if (!_pendingNameRequests.TryAdd(peer.PeerId, 0))
+        {
+            return;
+        }
+
+        try
+        {
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
+            timeout.CancelAfter(P2PService.SearchTimeout);
+            await _p2pService.SearchPeerWithSourceAsync(
+                peer.Address, string.Empty, timeout.Token).ConfigureAwait(true);
+        }
+        catch (Exception)
+        {
+            // Un pair injoignable ne doit pas empêcher les autres noms d'arriver.
+        }
+        finally
+        {
+            _pendingNameRequests.TryRemove(peer.PeerId, out _);
         }
     }
 
