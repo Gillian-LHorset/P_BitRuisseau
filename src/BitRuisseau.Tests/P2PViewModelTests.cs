@@ -70,6 +70,19 @@ public class P2PViewModelTests : IDisposable
     }
 
     [Fact]
+    public void RefreshPeers_NAffichePasLesPairsSansNom()
+    {
+        var repository = new FolderRepository(Path.Combine(_temp.FullPath, "store"));
+        var service = new FakeP2PService(hasName: false);
+        var viewModel = new P2PViewModel(service, repository);
+
+        viewModel.RefreshPeers();
+
+        Assert.Empty(viewModel.Peers);
+        Assert.Equal(0, viewModel.PeerCount);
+    }
+
+    [Fact]
     public async Task SearchAsync_AnnulationPendantRequete_NElevePasException()
     {
         var repository = new FolderRepository(Path.Combine(_temp.FullPath, "store"));

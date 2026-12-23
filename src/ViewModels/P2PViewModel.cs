@@ -180,7 +180,10 @@ public sealed class P2PViewModel : ViewModelBase
             Peers.Clear();
             foreach (P2PPeer peer in _p2pService.Peers)
             {
-                Peers.Add(peer);
+                if (!string.IsNullOrWhiteSpace(peer.Name))
+                {
+                    Peers.Add(peer);
+                }
             }
 
             if (selectedPeerId is not null)
@@ -225,8 +228,8 @@ public sealed class P2PViewModel : ViewModelBase
         }
         catch (Exception)
         {
-            // Le chargement des noms est best effort : le PeerId reste affiché
-            // si un pair ne répond pas ou ne connaît pas encore son nom.
+            // Le chargement des noms est best effort : le pair reste masqué
+            // tant qu'aucun nom n'est disponible.
         }
     }
 
