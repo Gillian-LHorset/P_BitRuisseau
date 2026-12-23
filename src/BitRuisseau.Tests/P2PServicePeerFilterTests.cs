@@ -30,6 +30,20 @@ public class P2PServicePeerFilterTests
     }
 
     [Fact]
+    public async Task OnNewPeer_IgnoreUneAdresseTcp()
+    {
+        using var files = new TempDirectory();
+        await using var service = new P2PService(
+            new MusicCatalog(new MusicLibrary(new TagLibMetadataReader())),
+            Path.Combine(files.FullPath, "identity.bin"));
+        string peerId = new Identity().PeerId.ToString();
+
+        InvokeOnNewPeer(service, $"/ip4/127.0.0.1/tcp/1/p2p/{peerId}");
+
+        Assert.Empty(service.Peers);
+    }
+
+    [Fact]
     public async Task AddPeer_NouvelleAdresseConserveLeNom()
     {
         using var files = new TempDirectory();
@@ -63,7 +77,7 @@ public class P2PServicePeerFilterTests
             Path.Combine(files.FullPath, "identity.bin"));
         await service.StartAsync(enableMdns: false);
         var identity = new Identity();
-        string address = $"/ip4/127.0.0.1/tcp/1/p2p/{identity.PeerId}";
+        string address = $"/ip4/127.0.0.1/udp/1/quic-v1/p2p/{identity.PeerId}";
         InvokeOnNewPeer(service, address);
         Assert.Single(service.Peers);
 

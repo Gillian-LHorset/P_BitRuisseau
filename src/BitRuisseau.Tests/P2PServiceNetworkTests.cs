@@ -41,6 +41,17 @@ public class P2PServiceNetworkTests
     }
 
     [Fact]
+    public async Task SendAsync_AdresseTcp_EstRefusee()
+    {
+        using var files = new TempDirectory();
+        await using var service = CreateService(files.FullPath);
+        string address = $"/ip4/127.0.0.1/tcp/1/p2p/{new Identity().PeerId}";
+
+        await Assert.ThrowsAsync<InvalidDataException>(() =>
+            service.SendAsync(address, new ProtoRequest()));
+    }
+
+    [Fact]
     public async Task SearchPeer_ErreurTemporaireConserveUnPairNomme()
     {
         using var files = new TempDirectory();

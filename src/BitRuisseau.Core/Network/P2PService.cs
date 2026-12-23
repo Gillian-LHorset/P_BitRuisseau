@@ -66,13 +66,15 @@ public sealed class P2PService : IAsyncDisposable, IP2PTransport, IP2PService
             DateTimeOffset now = DateTimeOffset.UtcNow;
             foreach (KeyValuePair<string, P2PPeer> pair in _peers)
             {
-                if (now - pair.Value.LastSeen > PeerExpiration || IsKnownUnsupported(pair.Value.PeerId))
+                if (now - pair.Value.LastSeen > PeerExpiration ||
+                    !IsQuicUdpAddress(pair.Value.Address) ||
+                    IsKnownUnsupported(pair.Value.PeerId))
                 {
                     _peers.TryRemove(pair.Key, out _);
                 }
             }
             return _peers.Values
-                .Where(peer => !IsKnownUnsupported(peer.PeerId))
+                .Where(peer => IsQuicUdpAddress(peer.Address) && !IsKnownUnsupported(peer.PeerId))
                 .GroupBy(peer => peer.PeerId, StringComparer.Ordinal)
                 .Select(group => group
                     .OrderByDescending(peer => peer.IsReachable)
@@ -252,6 +254,11 @@ public sealed class P2PService : IAsyncDisposable, IP2PTransport, IP2PService
         string peerAddress, ProtoRequest request, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);
+        if (!IsQuicUdpAddress(peerAddress))
+        {
+            throw new InvalidDataException("BitRuisseau utilise uniquement QUIC sur UDP.");
+        }
+
         ILocalPeer localPeer = GetLocalPeer();
         ISession? session = null;
         try
@@ -368,11 +375,13 @@ public sealed class P2PService : IAsyncDisposable, IP2PTransport, IP2PService
         foreach (Multiaddress address in addresses)
         {
             string? peerId = address.GetPeerId()?.ToString();
-            if (peerId is null || peerId == _localPeerId || IsKnownUnsupported(peerId))
+            string addressText = address.ToString();
+            if (peerId is null || peerId == _localPeerId ||
+                !IsQuicUdpAddress(addressText) || IsKnownUnsupported(peerId))
             {
                 continue;
             }
-            AddPeer(peerId, address.ToString());
+            AddPeer(peerId, addressText);
         }
         PeersChanged?.Invoke(this, EventArgs.Empty);
     }
@@ -390,9 +399,18 @@ public sealed class P2PService : IAsyncDisposable, IP2PTransport, IP2PService
         string address = remoteAddress.GetPeerId() is null
             ? $"{remoteAddress}/p2p/{peerId}"
             : remoteAddress.ToString();
+        if (!IsQuicUdpAddress(address))
+        {
+            return;
+        }
         AddPeer(peerId, address);
         PeersChanged?.Invoke(this, EventArgs.Empty);
     }
+
+    private static bool IsQuicUdpAddress(string address) =>
+        address.Contains("/udp/", StringComparison.Ordinal) &&
+        address.Contains("/quic-v1/", StringComparison.Ordinal) &&
+        !address.Contains("/tcp/", StringComparison.Ordinal);
 
     private bool IsKnownUnsupported(string peerId)
     {

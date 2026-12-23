@@ -30,6 +30,16 @@ public class P2PServiceIntegrationTests
 
         await server.StartAsync(timeout.Token, enableMdns: false);
         await client.StartAsync(timeout.Token, enableMdns: false);
+        Assert.All(server.ListenAddresses, item =>
+        {
+            Assert.Contains("/udp/", item);
+            Assert.DoesNotContain("/tcp/", item);
+        });
+        Assert.All(client.ListenAddresses, item =>
+        {
+            Assert.Contains("/udp/", item);
+            Assert.DoesNotContain("/tcp/", item);
+        });
         string address = server.ListenAddresses.First(item => item.Contains("/p2p/", StringComparison.Ordinal))
             .Replace("/ip4/0.0.0.0/", "/ip4/127.0.0.1/", StringComparison.Ordinal);
 
