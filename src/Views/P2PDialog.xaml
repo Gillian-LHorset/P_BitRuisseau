@@ -42,7 +42,7 @@
                     <ListBox.ItemTemplate>
                         <DataTemplate>
                             <StackPanel Margin="2">
-                                <TextBlock Text="{Binding PeerId}"
+                                <TextBlock Text="{Binding DisplayName}"
                                            TextTrimming="CharacterEllipsis"
                                            ToolTip="{Binding PeerId}"/>
                                 <TextBlock Text="{Binding Address}"

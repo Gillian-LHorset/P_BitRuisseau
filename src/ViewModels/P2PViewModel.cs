@@ -41,10 +41,10 @@ public sealed class P2PViewModel : ViewModelBase
     public bool HasResults => Results.Count > 0;
     public int PeerCount => Peers.Count;
     public bool HasSelectedPeer => SelectedPeer is not null;
-    public string SelectedPeerName => SelectedPeer?.PeerId ?? "Sélectionnez une personne connectée";
+    public string SelectedPeerName => SelectedPeer?.DisplayName ?? "Sélectionnez une personne connectée";
     public string MusicListHeader => SelectedPeer is null
         ? "Musiques du pair"
-        : $"Musiques de {SelectedPeer.PeerId}";
+        : $"Musiques de {SelectedPeer.DisplayName}";
 
     public string Query
     {
@@ -217,7 +217,7 @@ public sealed class P2PViewModel : ViewModelBase
                 return;
             }
 
-            StatusText = $"Chargement des musiques de {peer.PeerId}…";
+            StatusText = $"Chargement des musiques de {peer.DisplayName}…";
             IReadOnlyList<P2PMusicResult> results = await _p2pService.SearchPeerWithSourceAsync(
                 peer.Address, string.Empty, token).ConfigureAwait(true);
             if (!IsCurrentOperation(operation) ||
@@ -228,8 +228,8 @@ public sealed class P2PViewModel : ViewModelBase
 
             SetResults(results);
             StatusText = results.Count == 0
-                ? $"Aucune musique partagée par {peer.PeerId}."
-                : $"{results.Count} musique(s) de {peer.PeerId}.";
+                ? $"Aucune musique partagée par {peer.DisplayName}."
+                : $"{results.Count} musique(s) de {peer.DisplayName}.";
             if (!string.IsNullOrWhiteSpace(_p2pService.LastError))
             {
                 StatusText += " " + _p2pService.LastError;
@@ -263,7 +263,7 @@ public sealed class P2PViewModel : ViewModelBase
         CancellationToken token = BeginOperation(out int operation);
         StatusText = selectedPeer is null
             ? "Recherche auprès des pairs…"
-            : $"Recherche dans les musiques de {selectedPeer.PeerId}…";
+            : $"Recherche dans les musiques de {selectedPeer.DisplayName}…";
         try
         {
             IReadOnlyList<P2PMusicResult> results = selectedPeer is null
@@ -279,7 +279,7 @@ public sealed class P2PViewModel : ViewModelBase
             {
                 StatusText = selectedPeer is null
                     ? "Aucun résultat. Vérifiez les pairs découverts."
-                    : $"Aucune musique de {selectedPeer.PeerId} ne correspond à la recherche.";
+                    : $"Aucune musique de {selectedPeer.DisplayName} ne correspond à la recherche.";
             }
             else
             {

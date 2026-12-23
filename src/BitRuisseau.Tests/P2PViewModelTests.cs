@@ -45,11 +45,21 @@ public class P2PViewModelTests : IDisposable
         viewModel.SelectedPeer = service.Peers[0];
 
         Assert.Equal(string.Empty, viewModel.Query);
+        Assert.Equal("Alice", viewModel.SelectedPeerName);
+        Assert.Contains("Alice", viewModel.MusicListHeader);
         Assert.Equal(service.Peers[0].Address, service.LastPeerAddress);
         Assert.Equal(string.Empty, service.LastPeerQuery);
         P2PMusicResult result = Assert.Single(viewModel.Results);
         Assert.Equal("Da Funk", result.Music.Title);
         Assert.False(viewModel.IsBusy);
+    }
+
+    [Fact]
+    public void DisplayName_UtiliseLePeerIdSansNom()
+    {
+        var peer = new P2PPeer("peer-1", "address");
+
+        Assert.Equal("peer-1", peer.DisplayName);
     }
 
     [Fact]
@@ -72,7 +82,10 @@ public class P2PViewModelTests : IDisposable
         private static readonly P2PMusicResult Result = new(
             new SharedMusic(new string('a', 64), "Da Funk", "Daft Punk", "Discovery",
                 120, "da-funk.mp3", 1024),
-            new P2PPeer("peer-1", "/ip4/127.0.0.1/udp/4001/quic-v1/p2p/peer-1"));
+            new P2PPeer("peer-1", "/ip4/127.0.0.1/udp/4001/quic-v1/p2p/peer-1")
+            {
+                Name = "Alice"
+            });
 
         public event EventHandler? PeersChanged { add { } remove { } }
         public IReadOnlyList<P2PPeer> Peers { get; } = new[] { Result.Peer };
