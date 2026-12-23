@@ -18,6 +18,8 @@ public class P2PViewModelTests : IDisposable
         var viewModel = new P2PViewModel(service, repository);
 
         await viewModel.InitializeAsync();
+        Assert.Single(viewModel.Peers);
+        Assert.Equal(1, viewModel.PeerCount);
         viewModel.Query = "daft";
         await viewModel.SearchAsync();
         P2PMusicResult result = Assert.Single(viewModel.Results);

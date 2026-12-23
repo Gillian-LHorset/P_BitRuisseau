@@ -20,7 +20,6 @@ public sealed class P2PViewModel : ViewModelBase
     private string _downloadDirectory = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads", "BitRuisseau");
     private P2PMusicResult? _selectedResult;
-    private IReadOnlyList<P2PPeer> _peers = Array.Empty<P2PPeer>();
 
     public P2PViewModel(IP2PService p2pService, FolderRepository folderRepository)
     {
@@ -32,15 +31,11 @@ public sealed class P2PViewModel : ViewModelBase
     }
 
     public ObservableCollection<P2PMusicResult> Results { get; }
+    public ObservableCollection<P2PPeer> Peers { get; } = new();
     public ICommand SearchCommand { get; }
     public ICommand DownloadCommand { get; }
     public bool HasResults => Results.Count > 0;
-
-    public IReadOnlyList<P2PPeer> Peers
-    {
-        get => _peers;
-        private set => SetProperty(ref _peers, value);
-    }
+    public int PeerCount => Peers.Count;
 
     public string Query
     {
@@ -127,7 +122,12 @@ public sealed class P2PViewModel : ViewModelBase
 
     public void RefreshPeers()
     {
-        Peers = _p2pService.Peers.ToArray();
+        Peers.Clear();
+        foreach (P2PPeer peer in _p2pService.Peers)
+        {
+            Peers.Add(peer);
+        }
+        OnPropertyChanged(nameof(PeerCount));
     }
 
     public async Task SearchAsync()

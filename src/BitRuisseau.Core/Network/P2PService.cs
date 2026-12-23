@@ -98,6 +98,7 @@ public sealed class P2PService : IAsyncDisposable, IP2PTransport, IP2PService
             ILocalPeer peer = _peerFactory.Create(identity);
             _localPeerId = peer.Identity.PeerId.ToString();
             _peerStore.OnNewPeer += OnNewPeer;
+            peer.OnConnected += OnConnected;
             try
             {
                 await peer.StartListenAsync(
@@ -112,6 +113,7 @@ public sealed class P2PService : IAsyncDisposable, IP2PTransport, IP2PService
             catch
             {
                 _peerStore.OnNewPeer -= OnNewPeer;
+                peer.OnConnected -= OnConnected;
                 _localPeerId = null;
                 await peer.DisposeAsync().ConfigureAwait(false);
                 throw;
@@ -294,10 +296,30 @@ public sealed class P2PService : IAsyncDisposable, IP2PTransport, IP2PService
             {
                 continue;
             }
-            _peers[address.ToString()] = new P2PPeer(peerId, address.ToString());
+            AddPeer(peerId, address.ToString());
         }
         PeersChanged?.Invoke(this, EventArgs.Empty);
     }
+
+    /// <summary>Ajoute aussi les pairs qui se connectent à notre écoute.</summary>
+    private void OnConnected(ISession session)
+    {
+        string peerId = session.RemotePeerId.ToString();
+        if (peerId == _localPeerId)
+        {
+            return;
+        }
+
+        Multiaddress remoteAddress = session.RemoteAddress;
+        string address = remoteAddress.GetPeerId() is null
+            ? $"{remoteAddress}/p2p/{peerId}"
+            : remoteAddress.ToString();
+        AddPeer(peerId, address);
+        PeersChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    private void AddPeer(string peerId, string address) =>
+        _peers[address] = new P2PPeer(peerId, address);
 
     private void RemovePeer(P2PPeer peer)
     {
@@ -326,6 +348,7 @@ public sealed class P2PService : IAsyncDisposable, IP2PTransport, IP2PService
             if (_localPeer is not null)
             {
                 _peerStore.OnNewPeer -= OnNewPeer;
+                _localPeer.OnConnected -= OnConnected;
                 if (_mdnsStarted)
                 {
                     await _mdns.DisposeAsync().ConfigureAwait(false);

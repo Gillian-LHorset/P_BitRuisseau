@@ -17,7 +17,7 @@
 
         <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="0,0,0,10">
             <TextBlock Text="Pairs découverts : " FontWeight="Bold" VerticalAlignment="Center"/>
-            <TextBlock Text="{Binding Peers.Count}" VerticalAlignment="Center"/>
+            <TextBlock Text="{Binding PeerCount}" VerticalAlignment="Center"/>
             <TextBlock Text="{Binding StatusText}" Margin="18,0,0,0" VerticalAlignment="Center"
                        TextWrapping="Wrap"/>
         </StackPanel>
@@ -28,18 +28,33 @@
             <Button Content="Rechercher" Command="{Binding SearchCommand}" Margin="8,0,0,0" Padding="12,4"/>
         </StackPanel>
 
-        <DataGrid Grid.Row="2" ItemsSource="{Binding Results}"
-                  SelectedItem="{Binding SelectedResult, Mode=TwoWay}"
-                  AutoGenerateColumns="False" IsReadOnly="True" CanUserAddRows="False"
-                  SelectionMode="Single" HeadersVisibility="Column">
-            <DataGrid.Columns>
-                <DataGridTextColumn Header="Titre" Binding="{Binding Music.Title}" Width="*"/>
-                <DataGridTextColumn Header="Artiste" Binding="{Binding Music.Artist}" Width="180"/>
-                <DataGridTextColumn Header="Album" Binding="{Binding Music.Album}" Width="160"/>
-                <DataGridTextColumn Header="Fichier" Binding="{Binding Music.FileName}" Width="180"/>
-                <DataGridTextColumn Header="Pair" Binding="{Binding Peer.PeerId}" Width="220"/>
-            </DataGrid.Columns>
-        </DataGrid>
+        <Grid Grid.Row="2">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="280"/>
+                <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
+
+            <GroupBox Grid.Column="0" Header="Personnes connectées" Margin="0,0,8,0">
+                <ListBox ItemsSource="{Binding Peers}"
+                         DisplayMemberPath="PeerId"
+                         SelectionMode="Single"/>
+            </GroupBox>
+
+            <GroupBox Grid.Column="1" Header="Résultats de recherche">
+                <DataGrid ItemsSource="{Binding Results}"
+                          SelectedItem="{Binding SelectedResult, Mode=TwoWay}"
+                          AutoGenerateColumns="False" IsReadOnly="True" CanUserAddRows="False"
+                          SelectionMode="Single" HeadersVisibility="Column">
+                    <DataGrid.Columns>
+                        <DataGridTextColumn Header="Titre" Binding="{Binding Music.Title}" Width="*"/>
+                        <DataGridTextColumn Header="Artiste" Binding="{Binding Music.Artist}" Width="180"/>
+                        <DataGridTextColumn Header="Album" Binding="{Binding Music.Album}" Width="160"/>
+                        <DataGridTextColumn Header="Fichier" Binding="{Binding Music.FileName}" Width="180"/>
+                        <DataGridTextColumn Header="Pair" Binding="{Binding Peer.PeerId}" Width="220"/>
+                    </DataGrid.Columns>
+                </DataGrid>
+            </GroupBox>
+        </Grid>
 
         <StackPanel Grid.Row="3" Orientation="Horizontal" Margin="0,10,0,0">
             <TextBlock Text="Dossier de destination :" VerticalAlignment="Center"/>
